@@ -6,17 +6,10 @@
 #
 # This document demonstrates a Python implementation of some option models described in books written by Davis
 # Edwards: "Energy Trading and Investing", "Risk Management in Trading", "Energy Investing Demystified".
-#
-# for backward compatability with Python 2.7
-from __future__ import division
 
 # import necessary libaries
 import math
-from scipy.special import ndtr, owens_t
-
-import logging
-
-logger = logging.getLogger(__name__)
+from scipy.special import log_ndtr, ndtr, owens_t
 
 
 # This class contains the limits on inputs for GBS models
@@ -74,10 +67,10 @@ class GBS_CalculationError(Exception):
 # other functions within this libary. The following functions will have a fixed interface so that they can be called
 # directly for academic applicaitons that use the cost-of-carry (b) notation:
 #
-#     _GBS()                  A generalized European option model
-#     _American()             A generalized American option model
-#     _GBS_ImpliedVol()       A generalized European option implied vol calculator
-#     _American_ImpliedVol()  A generalized American option implied vol calculator
+#     _gbs()                  A generalized European option model
+#     _american_option()      A generalized American option model
+#     _gbs_implied_vol()      A generalized European option implied vol calculator
+#     _american_implied_vol() A generalized American option implied vol calculator
 #
 # The other functions in this libary are called by the four main functions and are not expected to be interface safe (the
 # implementation and interface may change over time).
@@ -101,231 +94,212 @@ def _test_option_type(option_type):
 # ------------------------------
 # This function makes sure inputs are OK
 # It throws an exception if there is a failure
+def _test_range(name, value, low, high):
+    # "not (low <= value <= high)" also rejects NaN, which fails every comparison
+    if not (low <= value <= high):
+        raise GBS_InputError(
+            "Invalid Input {0} = {1}. Acceptable range for inputs is {2} to {3}".format(name, value, low, high))
+
+
 def _gbs_test_inputs(option_type, fs, x, t, r, b, v):
-    # -----------
-    # Test inputs are reasonable
     _test_option_type(option_type)
-
-    if (x < _GBS_Limits.MIN_X) or (x > _GBS_Limits.MAX_X):
-        raise GBS_InputError(
-            "Invalid Input Strike Price (X). Acceptable range for inputs is {1} to {2}".format(x, _GBS_Limits.MIN_X,
-                                                                                               _GBS_Limits.MAX_X))
-
-    if (fs < _GBS_Limits.MIN_FS) or (fs > _GBS_Limits.MAX_FS):
-        raise GBS_InputError(
-            "Invalid Input Forward/Spot Price (FS). Acceptable range for inputs is {1} to {2}".format(fs,
-                                                                                                      _GBS_Limits.MIN_FS,
-                                                                                                      _GBS_Limits.MAX_FS))
-
-    if (t < _GBS_Limits.MIN_T) or (t > _GBS_Limits.MAX_T):
-        raise GBS_InputError(
-            "Invalid Input Time (T = {0}). Acceptable range for inputs is {1} to {2}".format(t, _GBS_Limits.MIN_T,
-                                                                                             _GBS_Limits.MAX_T))
-
-    if (b < _GBS_Limits.MIN_b) or (b > _GBS_Limits.MAX_b):
-        raise GBS_InputError(
-            "Invalid Input Cost of Carry (b = {0}). Acceptable range for inputs is {1} to {2}".format(b,
-                                                                                                      _GBS_Limits.MIN_b,
-                                                                                                      _GBS_Limits.MAX_b))
-
-    if (r < _GBS_Limits.MIN_r) or (r > _GBS_Limits.MAX_r):
-        raise GBS_InputError(
-            "Invalid Input Risk Free Rate (r = {0}). Acceptable range for inputs is {1} to {2}".format(r,
-                                                                                                       _GBS_Limits.MIN_r,
-                                                                                                       _GBS_Limits.MAX_r))
-
-    if (v < _GBS_Limits.MIN_V) or (v > _GBS_Limits.MAX_V):
-        raise GBS_InputError(
-            "Invalid Input Implied Volatility (V = {0}). Acceptable range for inputs is {1} to {2}".format(v,
-                                                                                                           _GBS_Limits.MIN_V,
-                                                                                                           _GBS_Limits.MAX_V))
+    _test_range("Strike Price (X)", x, _GBS_Limits.MIN_X, _GBS_Limits.MAX_X)
+    _test_range("Forward/Spot Price (FS)", fs, _GBS_Limits.MIN_FS, _GBS_Limits.MAX_FS)
+    _test_range("Time (T)", t, _GBS_Limits.MIN_T, _GBS_Limits.MAX_T)
+    _test_range("Cost of Carry (b)", b, _GBS_Limits.MIN_b, _GBS_Limits.MAX_b)
+    _test_range("Risk Free Rate (r)", r, _GBS_Limits.MIN_r, _GBS_Limits.MAX_r)
+    _test_range("Implied Volatility (V)", v, _GBS_Limits.MIN_V, _GBS_Limits.MAX_V)
 
 
-# The primary class for calculating Generalized Black Scholes option prices and deltas
+# The primary function for calculating Generalized Black Scholes option prices and Greeks
 # It is not intended to be part of this module's public interface
 
 # Inputs: option_type = "p" or "c", fs = price of underlying, x = strike, t = time to expiration, r = risk free rate
 #         b = cost of carry, v = implied volatility
 # Outputs: value, delta, gamma, theta, vega, rho
+#
+# rho assumes that the cost of carry moves together with r, as it does when b = r - q.
+# Models that hold b fixed (options on futures) use _with_fixed_carry_rho().
 def _gbs(option_type, fs, x, t, r, b, v):
-    logger.debug("Debugging Information: _gbs()")
-    # -----------
-    # Test Inputs (throwing an exception on failure)
     _gbs_test_inputs(option_type, fs, x, t, r, b, v)
+    return _gbs_unchecked(option_type, fs, x, t, r, b, v)
 
+
+# _gbs() without the limits on inputs, for values that this library derived itself from checked inputs
+def _gbs_unchecked(option_type, fs, x, t, r, b, v):
     # -----------
     # Create preliminary calculations
     t__sqrt = math.sqrt(t)
     d1 = (math.log(fs / x) + (b + (v * v) / 2) * t) / (v * t__sqrt)
     d2 = d1 - v * t__sqrt
 
-    if option_type == "c":
-        # it's a call
-        logger.debug("     Call Option")
-        value = fs * math.exp((b - r) * t) * ndtr(d1) - x * math.exp(-r * t) * ndtr(d2)
-        delta = math.exp((b - r) * t) * ndtr(d1)
-        gamma = math.exp((b - r) * t) * _norm_pdf(d1) / (fs * v * t__sqrt)
-        theta = -(fs * v * math.exp((b - r) * t) * _norm_pdf(d1)) / (2 * t__sqrt) - (b - r) * fs * math.exp(
-            (b - r) * t) * ndtr(d1) - r * x * math.exp(-r * t) * ndtr(d2)
-        vega = math.exp((b - r) * t) * fs * t__sqrt * _norm_pdf(d1)
-        rho = x * t * math.exp(-r * t) * ndtr(d2)
-    else:
-        # it's a put
-        logger.debug("     Put Option")
-        value = x * math.exp(-r * t) * ndtr(-d2) - (fs * math.exp((b - r) * t) * ndtr(-d1))
-        delta = -math.exp((b - r) * t) * ndtr(-d1)
-        gamma = math.exp((b - r) * t) * _norm_pdf(d1) / (fs * v * t__sqrt)
-        theta = -(fs * v * math.exp((b - r) * t) * _norm_pdf(d1)) / (2 * t__sqrt) + (b - r) * fs * math.exp(
-            (b - r) * t) * ndtr(-d1) + r * x * math.exp(-r * t) * ndtr(-d2)
-        vega = math.exp((b - r) * t) * fs * t__sqrt * _norm_pdf(d1)
-        rho = -x * t * math.exp(-r * t) * ndtr(-d2)
+    fs_pv = fs * math.exp((b - r) * t)
+    x_pv = x * math.exp(-r * t)
 
-    logger.debug("     d1= {0}\n     d2 = {1}".format(d1, d2))
-    logger.debug("     delta = {0}\n     gamma = {1}\n     theta = {2}\n     vega = {3}\n     rho={4}".format(delta, gamma,
-                                                                                                        theta, vega,
-                                                                                                        rho))
+    # The formulas for calls and puts differ only in signs
+    sign = 1 if option_type == "c" else -1
+    n_d1 = ndtr(sign * d1)
+    n_d2 = ndtr(sign * d2)
+
+    value = sign * (fs_pv * n_d1 - x_pv * n_d2)
+    delta = sign * math.exp((b - r) * t) * n_d1
+    gamma = math.exp((b - r) * t) * _norm_pdf(d1) / (fs * v * t__sqrt)
+    theta = -(fs_pv * v * _norm_pdf(d1)) / (2 * t__sqrt) - sign * ((b - r) * fs_pv * n_d1 + r * x_pv * n_d2)
+    vega = fs_pv * t__sqrt * _norm_pdf(d1)
+    rho = sign * x_pv * t * n_d2
 
     return value, delta, gamma, theta, vega, rho
 
 
+# With a fixed cost of carry, r only discounts the payoff of an European option, so rho is -t * value
+def _with_fixed_carry_rho(gbs_output, t):
+    value, delta, gamma, theta, vega, _ = gbs_output
+    return value, delta, gamma, theta, vega, -t * value
+
+
 # ### Implementation: American Options
-# This section contains the code necessary to price American options. The main function is _American().
+# This section contains the code necessary to price American options. The main function is _american_option().
 # The other functions are called from the main function.
 
 # -----------
 # Generalized American Option Pricer
 # This is a wrapper to check inputs and route to the current "best" American option model
-def _american_option(option_type, fs, x, t, r, b, v):
-    # -----------
-    # Test Inputs (throwing an exception on failure)
-    logger.debug("Debugging Information: _american_option()")
+#
+# fixed_carry selects what rho means: False if b moves together with r (b = r - q), True if b is held constant
+def _american_option(option_type, fs, x, t, r, b, v, fixed_carry=False):
     _gbs_test_inputs(option_type, fs, x, t, r, b, v)
 
-    # -----------
+    # If early exercise is never optimal, this is an European option
+    if (option_type == "c" and b >= r) or (option_type == "p" and r <= 0):
+        output = _gbs_unchecked(option_type, fs, x, t, r, b, v)
+        return _with_fixed_carry_rho(output, t) if fixed_carry else output
+
+    return _american_with_greeks(_american_price, option_type, fs, x, t, r, b, v, fixed_carry)
+
+
+# -----------
+# Value of an American option, without Greeks and without checking inputs
+def _american_price(option_type, fs, x, t, r, b, v):
     if option_type == "c":
-        # Call Option
-        logger.debug("     Call Option")
-        return _bjerksund_stensland_2002(fs, x, t, r, b, v)
+        return _bjerksund_stensland_2002_price(fs, x, t, r, b, v)
+
+    # Using the put-call transformation: P(X, FS, T, r, b, V) = C(FS, X, T, -b, r-b, V)
+    # WARNING - When reconciling this code back to the B&S paper, the order of variables is different
+    #
+    # This gives the value of the put only. The Greeks of the transformed call are not the Greeks of the put.
+    return _bjerksund_stensland_2002_price(x, fs, t, r - b, -b, v)
+
+
+# -----------
+# Add Greeks to an American option model, using central differences of its value
+def _american_with_greeks(price_fn, option_type, fs, x, t, r, b, v, fixed_carry=False):
+    def price(fs=fs, t=t, r=r, b=b, v=v):
+        return price_fn(option_type, fs, x, t, r, b, v)
+
+    value = price()
+
+    # Step sizes. The one for fs stays well inside one standard deviation of the
+    # price at expiration, otherwise it would step over the curvature of short options
+    d_fs = fs * min(0.001, 0.02 * v * math.sqrt(t))
+    d_t = t * 0.001
+    d_v = v * 0.001
+    d_r = 0.0001
+
+    up, down = price(fs=fs + d_fs), price(fs=fs - d_fs)
+    delta = (up - down) / (2 * d_fs)
+    gamma = (up - 2 * value + down) / d_fs ** 2
+    theta = -(price(t=t + d_t) - price(t=t - d_t)) / (2 * d_t)
+    vega = (price(v=v + d_v) - price(v=v - d_v)) / (2 * d_v)
+
+    if fixed_carry:
+        rho = (price(r=r + d_r) - price(r=r - d_r)) / (2 * d_r)
     else:
-        # Put Option
-        logger.debug("     Put Option")
+        rho = (price(r=r + d_r, b=b + d_r) - price(r=r - d_r, b=b - d_r)) / (2 * d_r)
 
-        # Using the put-call transformation: P(X, FS, T, r, b, V) = C(FS, X, T, -b, r-b, V)
-        # WARNING - When reconciling this code back to the B&S paper, the order of variables is different
-
-        put__x = fs
-        put_fs = x
-        put_b = -b
-        put_r = r - b
-
-        # pass updated values into the Call Valuation formula
-        return _bjerksund_stensland_2002(put_fs, put__x, t, put_r, put_b, v)
+    return value, delta, gamma, theta, vega, rho
 
 
 # -----------
 # American Call Option (Bjerksund Stensland 1993 approximation)
-# This is primarily here for testing purposes; 2002 model has superseded this one
+# The 2002 model has superseded this one. It is used for testing, and where the 2002 model overflows.
 def _bjerksund_stensland_1993(fs, x, t, r, b, v):
-    # -----------
-    # initialize output
-    # using GBS greeks (TO DO: update greek calculations)
-    my_output = _gbs("c", fs, x, t, r, b, v)
+    _gbs_test_inputs("c", fs, x, t, r, b, v)
+    return _american_with_greeks(
+        lambda option_type, *args: _bjerksund_stensland_1993_price(*args), "c", fs, x, t, r, b, v)
 
-    e_value = my_output[0]
-    delta = my_output[1]
-    gamma = my_output[2]
-    theta = my_output[3]
-    vega = my_output[4]
-    rho = my_output[5]
 
-    # debugging for calculations
-    logger.debug("-----")
-    logger.debug("Debug Information: _Bjerksund_Stensland_1993())")
+def _bjerksund_stensland_1993_price(fs, x, t, r, b, v):
+    e_value = _gbs_unchecked("c", fs, x, t, r, b, v)[0]
 
     # if b >= r, it is never optimal to exercise before maturity
     # so we can return the GBS value
     if b >= r:
-        logger.debug("     b >= r, early exercise never optimal, returning GBS value")
-        return e_value, delta, gamma, theta, vega, rho
+        return e_value
 
     # Intermediate Calculations
-    v2 = v ** 2
-    sqrt_t = math.sqrt(t)
+    beta, b_infinity, b_zero = _exercise_boundary(x, r, b, v)
 
-    beta = (0.5 - b / v2) + math.sqrt(((b / v2 - 0.5) ** 2) + 2 * r / v2)
-    b_infinity = (beta / (beta - 1)) * x
-    b_zero = max(x, (r / (r - b)) * x)
-
-    h1 = -(b * t + 2 * v * sqrt_t) * (b_zero / (b_infinity - b_zero))
+    # h1 > 0 would put the exercise boundary below its value at expiration
+    h1 = min(0, -(b * t + 2 * v * math.sqrt(t)) * (b_zero / (b_infinity - b_zero)))
     i = b_zero + (b_infinity - b_zero) * (1 - math.exp(h1))
-    alpha = (i - x) * (i ** (-beta))
-
-    # debugging for calculations
-    logger.debug("     b = {0}".format(b))
-    logger.debug("     v2 = {0}".format(v2))
-    logger.debug("     beta = {0}".format(beta))
-    logger.debug("     b_infinity = {0}".format(b_infinity))
-    logger.debug("     b_zero = {0}".format(b_zero))
-    logger.debug("     h1 = {0}".format(h1))
-    logger.debug("     i  = {0}".format(i))
-    logger.debug("     alpha = {0}".format(alpha))
 
     # Check for immediate exercise
     if fs >= i:
-        logger.debug("     Immediate Exercise")
-        value = fs - x
-    else:
-        logger.debug("     American Exercise")
-        value = (alpha * (fs ** beta)
-                 - alpha * _phi(fs, t, beta, i, i, r, b, v)
-                 + _phi(fs, t, 1, i, i, r, b, v)
-                 - _phi(fs, t, 1, x, i, r, b, v)
-                 - x * _phi(fs, t, 0, i, i, r, b, v)
-                 + x * _phi(fs, t, 0, x, i, r, b, v))
+        return max(fs - x, e_value)
+
+    # alpha = (i - x) * i ** (-beta), and fs ** beta, overflow for the large beta that a low volatility
+    # gives, although their product does not. Combine them, using logarithms for the terms with phi.
+    value = ((i - x) * (fs / i) ** beta
+             + _phi(fs, t, 1, i, i, r, b, v)
+             - _phi(fs, t, 1, x, i, r, b, v)
+             - x * _phi(fs, t, 0, i, i, r, b, v)
+             + x * _phi(fs, t, 0, x, i, r, b, v))
+    if i > x:
+        log_alpha = math.log(i - x) - beta * math.log(i)
+        value -= _phi(fs, t, beta, i, i, r, b, v, log_scale=log_alpha)
 
     # The approximation can break down in boundary conditions
     # make sure the value is at least equal to the European value
-    value = max(value, e_value)
-    return value, delta, gamma, theta, vega, rho
+    return max(value, e_value)
 
 
 # -----------
 # American Call Option (Bjerksund Stensland 2002 approximation)
 def _bjerksund_stensland_2002(fs, x, t, r, b, v):
-    # -----------
-    # initialize output
-    # using GBS greeks (TO DO: update greek calculations)
-    my_output = _gbs("c", fs, x, t, r, b, v)
+    return _american_option("c", fs, x, t, r, b, v)
 
-    e_value = my_output[0]
-    delta = my_output[1]
-    gamma = my_output[2]
-    theta = my_output[3]
-    vega = my_output[4]
-    rho = my_output[5]
 
-    # debugging for calculations
-    logger.debug("-----")
-    logger.debug("Debug Information: _Bjerksund_Stensland_2002())")
+def _bjerksund_stensland_2002_price(fs, x, t, r, b, v):
+    # NumPy numbers overflow to infinity with a warning, Python floats raise the OverflowError that is handled below
+    fs, x, t, r, b, v = map(float, (fs, x, t, r, b, v))
 
     # If b >= r, it is never optimal to exercise before maturity
     # so we can return the GBS value
+    e_value = _gbs_unchecked("c", fs, x, t, r, b, v)[0]
     if b >= r:
-        logger.debug("     Returning GBS value")
-        return e_value, delta, gamma, theta, vega, rho
+        return e_value
 
+    # At very low volatility the terms of this model are too large to represent.
+    # The two models differ little there, and the 1993 model can be calculated in logarithms.
+    try:
+        value = _bjerksund_stensland_2002_formula(fs, x, t, r, b, v)
+    except OverflowError:
+        value = math.nan
+    if not math.isfinite(value):
+        return _bjerksund_stensland_1993_price(fs, x, t, r, b, v)
+
+    # in boundary conditions, this approximation can break down
+    # Make sure option value is greater than or equal to European value
+    return max(value, e_value)
+
+
+def _bjerksund_stensland_2002_formula(fs, x, t, r, b, v):
     # -----------
     # Create preliminary calculations
-    v2 = v ** 2
     t1 = 0.5 * (math.sqrt(5) - 1) * t
     t2 = t
 
-    beta_inside = ((b / v2 - 0.5) ** 2) + 2 * r / v2
-    # forcing the inside of the sqrt to be a positive number
-    beta_inside = abs(beta_inside)
-    beta = (0.5 - b / v2) + math.sqrt(beta_inside)
-    b_infinity = (beta / (beta - 1)) * x
-    b_zero = max(x, (r / (r - b)) * x)
+    beta, b_infinity, b_zero = _exercise_boundary(x, r, b, v)
 
     h1 = -(b * t1 + 2 * v * math.sqrt(t1)) * ((x ** 2) / ((b_infinity - b_zero) * b_zero))
     h2 = -(b * t2 + 2 * v * math.sqrt(t2)) * ((x ** 2) / ((b_infinity - b_zero) * b_zero))
@@ -333,50 +307,41 @@ def _bjerksund_stensland_2002(fs, x, t, r, b, v):
     i1 = b_zero + (b_infinity - b_zero) * (1 - math.exp(h1))
     i2 = b_zero + (b_infinity - b_zero) * (1 - math.exp(h2))
 
+    # check for immediate exercise
+    if fs >= i2:
+        return fs - x
+
     alpha1 = (i1 - x) * (i1 ** (-beta))
     alpha2 = (i2 - x) * (i2 ** (-beta))
 
-    # debugging for calculations
-    logger.debug("     t1 = {0}".format(t1))
-    logger.debug("     beta = {0}".format(beta))
-    logger.debug("     b_infinity = {0}".format(b_infinity))
-    logger.debug("     b_zero = {0}".format(b_zero))
-    logger.debug("     h1 = {0}".format(h1))
-    logger.debug("     h2 = {0}".format(h2))
-    logger.debug("     i1 = {0}".format(i1))
-    logger.debug("     i2 = {0}".format(i2))
-    logger.debug("     alpha1 = {0}".format(alpha1))
-    logger.debug("     alpha2 = {0}".format(alpha2))
-
-    # check for immediate exercise
-    if fs >= i2:
-        value = fs - x
-    else:
-        # Perform the main calculation
-        value = (alpha2 * (fs ** beta)
-                 - alpha2 * _phi(fs, t1, beta, i2, i2, r, b, v)
-                 + _phi(fs, t1, 1, i2, i2, r, b, v)
-                 - _phi(fs, t1, 1, i1, i2, r, b, v)
-                 - x * _phi(fs, t1, 0, i2, i2, r, b, v)
-                 + x * _phi(fs, t1, 0, i1, i2, r, b, v)
-                 + alpha1 * _phi(fs, t1, beta, i1, i2, r, b, v)
-                 - alpha1 * _psi(fs, t2, beta, i1, i2, i1, t1, r, b, v)
-                 + _psi(fs, t2, 1, i1, i2, i1, t1, r, b, v)
-                 - _psi(fs, t2, 1, x, i2, i1, t1, r, b, v)
-                 - x * _psi(fs, t2, 0, i1, i2, i1, t1, r, b, v)
-                 + x * _psi(fs, t2, 0, x, i2, i1, t1, r, b, v))
-
-    # in boundary conditions, this approximation can break down
-    # Make sure option value is greater than or equal to European value
-    value = max(value, e_value)
-
-    # -----------
-    # Return Data
-    return value, delta, gamma, theta, vega, rho
+    # Perform the main calculation
+    return (alpha2 * (fs ** beta)
+            - alpha2 * _phi(fs, t1, beta, i2, i2, r, b, v)
+            + _phi(fs, t1, 1, i2, i2, r, b, v)
+            - _phi(fs, t1, 1, i1, i2, r, b, v)
+            - x * _phi(fs, t1, 0, i2, i2, r, b, v)
+            + x * _phi(fs, t1, 0, i1, i2, r, b, v)
+            + alpha1 * _phi(fs, t1, beta, i1, i2, r, b, v)
+            - alpha1 * _psi(fs, t2, beta, i1, i2, i1, t1, r, b, v)
+            + _psi(fs, t2, 1, i1, i2, i1, t1, r, b, v)
+            - _psi(fs, t2, 1, x, i2, i1, t1, r, b, v)
+            - x * _psi(fs, t2, 0, i1, i2, i1, t1, r, b, v)
+            + x * _psi(fs, t2, 0, x, i2, i1, t1, r, b, v))
 
 
 # ---------------------------
 # American Option Intermediate Calculations
+
+# -----------
+# Beta, and the prices that trigger early exercise with infinite (b_infinity) and with no (b_zero) time to expiration
+def _exercise_boundary(x, r, b, v):
+    v2 = v ** 2
+    # forcing the inside of the sqrt to be a positive number
+    beta = (0.5 - b / v2) + math.sqrt(abs(((b / v2 - 0.5) ** 2) + 2 * r / v2))
+    b_infinity = (beta / (beta - 1)) * x
+    b_zero = max(x, (r / (r - b)) * x)
+    return beta, b_infinity, b_zero
+
 
 # -----------
 # The Psi() function used by _Bjerksund_Stensland_2002 model
@@ -411,23 +376,17 @@ def _psi(fs, t2, gamma, h, i2, i1, t1, r, b, v):
 
 # -----------
 # The Phi() function used by _Bjerksund_Stensland_2002 model and the _Bjerksund_Stensland_1993 model
-def _phi(fs, t, gamma, h, i, r, b, v):
+# The result is multiplied by exp(log_scale). Working in logarithms keeps large factors that cancel from overflowing.
+def _phi(fs, t, gamma, h, i, r, b, v, log_scale=0):
     d1 = -(math.log(fs / h) + (b + (gamma - 0.5) * (v ** 2)) * t) / (v * math.sqrt(t))
     d2 = d1 - 2 * math.log(i / fs) / (v * math.sqrt(t))
 
     lambda1 = (-r + gamma * b + 0.5 * gamma * (gamma - 1) * (v ** 2))
     kappa = (2 * b) / (v ** 2) + (2 * gamma - 1)
 
-    phi = math.exp(lambda1 * t) * (fs ** gamma) * (ndtr(d1) - ((i / fs) ** kappa) * ndtr(d2))
-
-    logger.debug("-----")
-    logger.debug("Debug info for: _phi()")
-    logger.debug("    d1={0}".format(d1))
-    logger.debug("    d2={0}".format(d2))
-    logger.debug("    lambda={0}".format(lambda1))
-    logger.debug("    kappa={0}".format(kappa))
-    logger.debug("    phi={0}".format(phi))
-    return phi
+    log_factor = log_scale + lambda1 * t + gamma * math.log(fs)
+    return (math.exp(log_factor + log_ndtr(d1))
+            - math.exp(log_factor + kappa * math.log(i / fs) + log_ndtr(d2)))
 
 
 # -----------
@@ -502,25 +461,55 @@ def _approx_implied_vol(option_type, fs, x, t, r, b, cp):
 
 
 # ----------
+# Make sure that some volatility can explain the price of the option
+#
+# As volatility goes from zero to infinity, the value of an option goes from the lowest to the highest price that
+# does not allow arbitrage. A price within the search precision of the lowest one fits a whole range of volatilities.
+def _test_implied_vol_inputs(option_type, fs, x, t, r, b, cp, precision, american):
+    # There is no volatility to check yet, so pass one that is valid
+    _gbs_test_inputs(option_type, fs, x, t, r, b, _GBS_Limits.MIN_V)
+
+    fs_pv = fs * math.exp((b - r) * t)
+    x_pv = x * math.exp(-r * t)
+
+    if option_type == "c":
+        low, high = fs_pv - x_pv, fs_pv
+        exercise, exercise_high = fs - x, fs
+    else:
+        low, high = x_pv - fs_pv, x_pv
+        exercise, exercise_high = x - fs, x
+
+    low = max(low, 0)
+    if american:
+        low = max(low, exercise)
+        high = max(high, exercise_high)
+
+    if not (low + precision < cp < high):
+        raise GBS_CalculationError(
+            "No implied volatility for an option price of {0}. The price must be between {1} and {2}".format(
+                cp, low, high))
+
+
+# ----------
 # Find the Implied Volatility of an European (GBS) Option given a price
 # using Newton-Raphson method for greater speed since Vega is available
 def _gbs_implied_vol(option_type, fs, x, t, r, b, cp, precision=.00001, max_steps=100):
-    return _newton_implied_vol(_gbs, option_type, x, fs, t, b, r, cp, precision, max_steps)
+    _test_implied_vol_inputs(option_type, fs, x, t, r, b, cp, precision, american=False)
+    return _newton_implied_vol(_gbs_unchecked, option_type, x, fs, t, b, r, cp, precision, max_steps)
 
 
 # ----------
 # Find the Implied Volatility of an American Option given a price
-# Using bisection method since Vega is difficult to estimate for Americans
+# Using bisection method since Vega is slow to calculate for Americans
 def _american_implied_vol(option_type, fs, x, t, r, b, cp, precision=.00001, max_steps=100):
-    return _bisection_implied_vol(_american_option, option_type, fs, x, t, r, b, cp, precision, max_steps)
+    _test_implied_vol_inputs(option_type, fs, x, t, r, b, cp, precision, american=True)
+    return _bisection_implied_vol(_american_price, option_type, fs, x, t, r, b, cp, precision, max_steps)
 
 
 # ----------
 # Calculate Implied Volatility with a Newton Raphson search
+# val_fn returns the value and the Greeks, like _gbs()
 def _newton_implied_vol(val_fn, option_type, x, fs, t, b, r, cp, precision=.00001, max_steps=100):
-    # make sure a valid option type was entered
-    _test_option_type(option_type)
-
     # Estimate starting Vol, making sure it is allowable range
     v = _approx_implied_vol(option_type, fs, x, t, r, b, cp)
     v = max(_GBS_Limits.MIN_V, v)
@@ -530,17 +519,13 @@ def _newton_implied_vol(val_fn, option_type, x, fs, t, b, r, cp, precision=.0000
     value, delta, gamma, theta, vega, rho = val_fn(option_type, fs, x, t, r, b, v)
     min_diff = abs(cp - value)
 
-    logger.debug("-----")
-    logger.debug("Debug info for: _Newton_ImpliedVol()")
-    logger.debug("    Vinitial={0}".format(v))
-
     # Newton-Raphson Search
     countr = 0
-    while precision <= abs(cp - value) <= min_diff and countr < max_steps:
+    while precision <= abs(cp - value) <= min_diff and countr < max_steps and vega > 0:
 
         v = v - (value - cp) / vega
         if (v > _GBS_Limits.MAX_V) or (v < _GBS_Limits.MIN_V):
-            logger.debug("    Volatility out of bounds")
+            # Volatility out of bounds
             break
 
         value, delta, gamma, theta, vega, rho = val_fn(option_type, fs, x, t, r, b, v)
@@ -548,72 +533,71 @@ def _newton_implied_vol(val_fn, option_type, x, fs, t, b, r, cp, precision=.0000
 
         # keep track of how many loops
         countr += 1
-        logger.debug("     IVOL STEP {0}. v={1}".format(countr, v))
-
 
     # check if function converged and return a value
-    if abs(cp - value) < precision:
+    if abs(cp - value) < precision and _GBS_Limits.MIN_V <= v <= _GBS_Limits.MAX_V:
         # the search function converged
         return v
     else:
         # if the search function didn't converge, try a bisection search
-        return _bisection_implied_vol(val_fn, option_type, fs, x, t, r, b, cp, precision, max_steps)
+        return _bisection_implied_vol(lambda *args: val_fn(*args)[0], option_type, fs, x, t, r, b, cp, precision,
+                                      max_steps)
 
 
 # ----------
 # Find the Implied Volatility using a Bisection search
-def _bisection_implied_vol(val_fn, option_type, fs, x, t, r, b, cp, precision=.00001, max_steps=100):
-    logger.debug("-----")
-    logger.debug("Debug info for: _bisection_implied_vol()")
+# price_fn returns the value only, like _american_price()
+def _bisection_implied_vol(price_fn, option_type, fs, x, t, r, b, cp, precision=.00001, max_steps=100):
+    def price(v):
+        return price_fn(option_type, fs, x, t, r, b, v)
+
+    # Start at the approximation, making sure it is in the allowable range
+    v_mid = _approx_implied_vol(option_type, fs, x, t, r, b, cp)
+    v_mid = max(_GBS_Limits.MIN_V, v_mid)
+    v_mid = min(_GBS_Limits.MAX_V, v_mid)
 
     # Estimate Upper and Lower bounds on volatility
-    # Assume American Implied vol is within +/- 50% of the GBS Implied Vol
-    v_mid = _approx_implied_vol(option_type, fs, x, t, r, b, cp)
-
-    if (v_mid <= _GBS_Limits.MIN_V) or (v_mid >= _GBS_Limits.MAX_V):
-        # if the volatility estimate is out of bounds, search entire allowed vol space
+    # The approximation is meant for options at the money. The result is usually within +/- 50% of it,
+    # but not always, so extend the bounds to the entire allowed vol space if the price is outside of them
+    v_low = max(_GBS_Limits.MIN_V, v_mid * .5)
+    v_high = min(_GBS_Limits.MAX_V, v_mid * 1.5)
+    cp_low = price(v_low)
+    cp_high = price(v_high)
+    if cp < cp_low:
+        v_high, cp_high = v_low, cp_low
         v_low = _GBS_Limits.MIN_V
-        v_high = _GBS_Limits.MAX_V
+        cp_low = price(v_low)
         v_mid = (v_low + v_high) / 2
-    else:
-        # reduce the size of the vol space
-        v_low = max(_GBS_Limits.MIN_V, v_mid * .5)
-        v_high = min(_GBS_Limits.MAX_V, v_mid * 1.5)
+    elif cp > cp_high:
+        v_low, cp_low = v_high, cp_high
+        v_high = _GBS_Limits.MAX_V
+        cp_high = price(v_high)
+        v_mid = (v_low + v_high) / 2
 
-    # Estimate the high/low bounds on price
-    cp_mid = val_fn(option_type, fs, x, t, r, b, v_mid)[0]
-
-    # initialize bisection loop
+    cp_mid = price(v_mid)
     current_step = 0
-    diff = abs(cp - cp_mid)
 
-    logger.debug("     American IVOL starting conditions: CP={0} cp_mid={1}".format(cp, cp_mid))
-    logger.debug("     IVOL {0}. V[{1},{2},{3}]".format(current_step, v_low, v_mid, v_high))
-
-    # Keep bisection volatility until correct price is found
-    while (diff > precision) and (current_step < max_steps):
+    # Narrow the bounds until correct price is found
+    while (abs(cp - cp_mid) > precision) and (current_step < max_steps):
         current_step += 1
 
-        # Cut the search area in half
         if cp_mid < cp:
-            v_low = v_mid
+            v_low, cp_low = v_mid, cp_mid
         else:
-            v_high = v_mid
+            v_high, cp_high = v_mid, cp_mid
 
-        cp_low = val_fn(option_type, fs, x, t, r, b, v_low)[0]
-        cp_high = val_fn(option_type, fs, x, t, r, b, v_high)[0]
+        # Interpolation is fast, but can leave one of the bounds in place and hardly move.
+        # Taking the middle in turns makes sure that the search area gets smaller
+        if current_step % 2 == 1 and cp_low < cp < cp_high:
+            v_mid = v_low + (cp - cp_low) * (v_high - v_low) / (cp_high - cp_low)
+        else:
+            v_mid = (v_low + v_high) / 2
 
-        v_mid = v_low + (cp - cp_low) * (v_high - v_low) / (cp_high - cp_low)
-        v_mid = max(_GBS_Limits.MIN_V, v_mid)  # enforce high/low bounds
-        v_mid = min(_GBS_Limits.MAX_V, v_mid)  # enforce high/low bounds
-
-        cp_mid = val_fn(option_type, fs, x, t, r, b, v_mid)[0]
-        diff = abs(cp - cp_mid)
-
-        logger.debug("     IVOL {0}. V[{1},{2},{3}]".format(current_step, v_low, v_mid, v_high))
+        cp_mid = price(v_mid)
 
     # return output
-    if abs(cp - cp_mid) < precision:
+    diff = abs(cp - cp_mid)
+    if diff <= precision:
         return v_mid
     else:
         raise GBS_CalculationError(
@@ -652,7 +636,7 @@ def black_scholes(option_type, fs, x, t, r, v):
         value (float): Price of the option.
         delta (float): First derivative of value with respect to price of underlying.
         gamma (float): Second derivative of value w.r.t price of underlying.
-        theta (float): First derivative of value w.r.t. time to expiration.
+        theta (float): Change of value as time passes, per year (minus the derivative w.r.t. t).
         vega (float): First derivative of value w.r.t. implied volatility.
         rho (float): First derivative of value w.r.t. risk free rates.
     """
@@ -681,7 +665,7 @@ def merton(option_type, fs, x, t, r, q, v):
         value (float): Price of the option.
         delta (float): First derivative of value with respect to price of underlying.
         gamma (float): Second derivative of value w.r.t price of underlying.
-        theta (float): First derivative of value w.r.t. time to expiration.
+        theta (float): Change of value as time passes, per year (minus the derivative w.r.t. t).
         vega (float): First derivative of value w.r.t. implied volatility.
         rho (float): First derivative of value w.r.t. risk free rates.
     """
@@ -711,12 +695,12 @@ def black_76(option_type, fs, x, t, r, v):
         value (float): Price of the option.
         delta (float): First derivative of value with respect to price of underlying.
         gamma (float): Second derivative of value w.r.t price of underlying.
-        theta (float): First derivative of value w.r.t. time to expiration.
+        theta (float): Change of value as time passes, per year (minus the derivative w.r.t. t).
         vega (float): First derivative of value w.r.t. implied volatility.
         rho (float): First derivative of value w.r.t. risk free rates.
     """
     b = 0
-    return _gbs(option_type, fs, x, t, r, b, v)
+    return _with_fixed_carry_rho(_gbs(option_type, fs, x, t, r, b, v), t)
 
 
 # ---------------------------
@@ -741,7 +725,7 @@ def garman_kohlhagen(option_type, fs, x, t, r, rf, v):
         value (float): Price of the option.
         delta (float): First derivative of value with respect to price of underlying.
         gamma (float): Second derivative of value w.r.t price of underlying.
-        theta (float): First derivative of value w.r.t. time to expiration.
+        theta (float): Change of value as time passes, per year (minus the derivative w.r.t. t).
         vega (float): First derivative of value w.r.t. implied volatility.
         rho (float): First derivative of value w.r.t. risk free rates.
     """
@@ -767,29 +751,35 @@ def asian_76(option_type, fs, x, t, t_a, r, v):
         value (float): Price of the option.
         delta (float): First derivative of value with respect to price of underlying.
         gamma (float): Second derivative of value w.r.t price of underlying.
-        theta (float): First derivative of value w.r.t. time to expiration.
+        theta (float): Change of value as time passes, per year (minus the derivative w.r.t. t).
         vega (float): First derivative of value w.r.t. implied volatility.
         rho (float): First derivative of value w.r.t. risk free rates.
     """
-    # Check that TA is reasonable
-    if (t_a < _GBS_Limits.MIN_TA) or (t_a > t):
-        raise GBS_InputError(
-            "Invalid Input Averaging Time (TA = {0}). Acceptable range for inputs is {1} to <T".format(t_a,
-                                                                                                       _GBS_Limits.MIN_TA))
-
     # Approximation to value Asian options on commodities
     b = 0
-    if t_a == t:
-        # if there is no averaging period, this is just Black Scholes
-        v_a = v
-    else:
-        # Approximate the volatility
-        m = (2 * math.exp((v ** 2) * t) - 2 * math.exp((v ** 2) * t_a) * (1 + (v ** 2) * (t - t_a))) / (
-            (v ** 4) * ((t - t_a) ** 2))
-        v_a = math.sqrt(math.log(m) / t)
+    _gbs_test_inputs(option_type, fs, x, t, r, b, v)
+    _test_range("Averaging Time (TA)", t_a, _GBS_Limits.MIN_TA, t)
 
-    # Finally, have the GBS function do the calculation
-    return _gbs(option_type, fs, x, t, r, b, v_a)
+    # Approximate the volatility. The textbook formula is v_a = sqrt(log(m) / t) with
+    #     m = 2 * (exp(v^2 * t) - exp(v^2 * t_a) * (1 + v^2 * (t - t_a))) / (v^4 * (t - t_a)^2)
+    # With d = v^2 * (t - t_a), this is the same as
+    #     log(m) = v^2 * t_a + log(2 * (exp(d) - 1 - d) / d^2)
+    # The last term loses all precision for a small d, so use its power series: 1 + 2d/3! + 2d^2/4! + ...
+    # Without an averaging period d = 0, and v_a = v
+    d = (v ** 2) * (t - t_a)
+    if d < 1:
+        series = 0
+        term = 1
+        for k in range(3, 23):
+            term *= d / k
+            series += term
+        log_growth = math.log1p(series)
+    else:
+        log_growth = math.log(2 * (math.expm1(d) - d) / d ** 2)
+    v_a = math.sqrt(((v ** 2) * t_a + log_growth) / t)
+
+    # Finally, have the GBS function do the calculation. Averaging can take v_a below the limit for v
+    return _with_fixed_carry_rho(_gbs_unchecked(option_type, fs, x, t, r, b, v_a), t)
 
 
 # ---------------------------
@@ -810,12 +800,12 @@ def kirks_76(option_type, f1, f2, x, t, r, v1, v2, corr):
 
     Returns:
         value (float): Price of the option.
-        delta (float): First derivative of value with respect to price of underlying.
-        gamma (float): Second derivative of value w.r.t price of underlying.
-        theta (float): First derivative of value w.r.t. time to expiration.
-        vega (float): First derivative of value w.r.t. implied volatility.
-        rho (float): First derivative of value w.r.t. risk free rates.
+        delta, gamma, theta, vega, rho (float): Always NaN, this model does not calculate Greeks.
     """
+    if not (f2 + x > 0):
+        raise GBS_InputError("Invalid Input. F2 + X must be positive, F2 = {0} and X = {1}".format(f2, x))
+    _test_range("Correlation (corr)", corr, -1, 1)
+
     # create the modifications to the GBS formula to handle spread options
     b = 0
     fs = f1 / (f2 + x)
@@ -823,8 +813,9 @@ def kirks_76(option_type, f1, f2, x, t, r, v1, v2, corr):
     v = math.sqrt((v1 ** 2) + ((v2 * f_temp) ** 2) - (2 * corr * v1 * v2 * f_temp))
     my_values = _gbs(option_type, fs, 1.0, t, r, b, v)
 
-    # Have the GBS function return a value
-    return my_values[0] * (f2 + x), 0, 0, 0, 0, 0
+    # This model does not calculate Greeks. Return NaN, since 0 would mean that there is no risk
+    nan = float("nan")
+    return my_values[0] * (f2 + x), nan, nan, nan, nan, nan
 
 
 # ---------------------------
@@ -833,7 +824,7 @@ def american(option_type, fs, x, t, r, q, v):
     """Pricing function for American-style options.
 
     Price American-style options using the Bjerksund-Stensland (2002) closed-form
-    approximation.
+    approximation. The Greeks are finite differences of that price.
 
     Args:
         option_type (str): Type of the option. "p" for put and "c" for call options.
@@ -848,7 +839,7 @@ def american(option_type, fs, x, t, r, q, v):
         value (float): Price of the option.
         delta (float): First derivative of value with respect to price of underlying.
         gamma (float): Second derivative of value w.r.t price of underlying.
-        theta (float): First derivative of value w.r.t. time to expiration.
+        theta (float): Change of value as time passes, per year (minus the derivative w.r.t. t).
         vega (float): First derivative of value w.r.t. implied volatility.
         rho (float): First derivative of value w.r.t. risk free rates.
     """
@@ -873,12 +864,12 @@ def american_76(option_type, fs, x, t, r, v):
         value (float): Price of the option.
         delta (float): First derivative of value with respect to price of underlying.
         gamma (float): Second derivative of value w.r.t price of underlying.
-        theta (float): First derivative of value w.r.t. time to expiration.
+        theta (float): Change of value as time passes, per year (minus the derivative w.r.t. t).
         vega (float): First derivative of value w.r.t. implied volatility.
         rho (float): First derivative of value w.r.t. risk free rates.
     """
     b = 0
-    return _american_option(option_type, fs, x, t, r, b, v)
+    return _american_option(option_type, fs, x, t, r, b, v, fixed_carry=True)
 
 
 # ### Public Interface for implied Volatility Functions
