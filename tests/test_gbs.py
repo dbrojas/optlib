@@ -248,6 +248,11 @@ class TestGBS(unittest.TestCase):
         assert_close(_approx_implied_vol(option_type="c", fs=100, x=100, t=1, r=.05, b=0, cp=5),0.131757)
         assert_close(_approx_implied_vol(option_type="c", fs=59, x=60, t=0.25, r=.067, b=0.067, cp=2.82),0.239753)
 
+        # Away from the money, it is less precise
+        for option_type, x in (("c", 90), ("p", 90), ("c", 110), ("p", 110)):
+            price = black_scholes(option_type, 100, x, 1, 0.05, 0.2)[0]
+            assert_close(_approx_implied_vol(option_type, 100, x, 1, 0.05, 0.05, price), 0.2, prec=0.01)
+
         logging.info("Testing GBS Implied Vol")
         assert_close(_gbs_implied_vol("c", 92.45, 107.5, 0.0876712328767123, 0.00192960198828152, 0, 0.162619795863781),0.3)
         assert_close(_gbs_implied_vol("c", 93.0766666666667, 107.75, 0.164383561643836, 0.00266390125346286, 0, 0.584588840095316),0.2878)

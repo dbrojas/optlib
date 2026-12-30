@@ -691,6 +691,7 @@ All of the inputs are bounded. While many of these functions will work with inpu
 
 **Implied volatility**
 * Brenner, M. and Subrahmanyam, M. G. (1988). "A Simple Formula to Compute the Implied Standard Deviation". *Financial Analysts Journal*, 44, 80-83. Used to start the search for options at the money.
+* Corrado, C. J. and Miller, T. W. (1996). "A Note on a Simple, Accurate Formula to Compute Implied Standard Deviations". *Journal of Banking & Finance*, 20, 595-603. Extends the formula to other options.
 * Feinstein, S. (1988). "A Source of Unbiased Implied Volatility Forecasts". Working Paper 88-9, Federal Reserve Bank of Atlanta. Derives the same formula independently.
 
 **Books**

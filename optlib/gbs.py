@@ -437,7 +437,7 @@ def _cbnd(a, b, rho):
 #
 # This function is used to choose a starting point for the
 # search functions (Newton and bisection searches).
-# Brenner & Subrahmanyam (1988), Feinstein (1988)
+# Corrado & Miller (1996). At the money, this is the formula of Brenner & Subrahmanyam (1988) and Feinstein (1988)
 def _approx_implied_vol(option_type, fs, x, t, r, b, cp):
     _test_option_type(option_type)
 
@@ -454,7 +454,8 @@ def _approx_implied_vol(option_type, fs, x, t, r, b, cp):
     b = cp - payoff / 2
     c = (payoff ** 2) / math.pi
 
-    v = (a * (b + math.sqrt(b ** 2 + c))) / math.sqrt(t)
+    # far from the money, b ** 2 - c can be negative
+    v = (a * (b + math.sqrt(max(b ** 2 - c, 0)))) / math.sqrt(t)
 
     return v
 
