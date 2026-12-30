@@ -1,4 +1,4 @@
-"""Draws the charts in README.md, in a light and a dark version. Requires matplotlib.
+"""Draws the charts in THEORY.md, in a light and a dark version. Requires matplotlib.
 
 Run this from the root of the repository after a change to the models:
 
