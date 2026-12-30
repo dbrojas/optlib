@@ -24,10 +24,7 @@ A library to price financial options using closed-form solutions written in Pyth
 * 12/30/2026 Version 0.7.0
     * Added `kirks_76_greeks()` for the Greeks of spread options.
     * The search for implied volatility starts closer to the result. The results are the same.
-
-**TODO List**
-
-1. Add figures to README.md
+    * Added charts to README.md.
 
 ## Installation
 
@@ -50,6 +47,11 @@ pip install .
 To run the tests, execute
 ```
 python -m unittest discover -s tests
+```
+
+To draw the charts in this file again after a change to the models, install the library and `matplotlib`, and execute
+```
+python docs/charts.py
 ```
 
 ## Purpose
@@ -158,6 +160,15 @@ The correction term, b, varies by formula – it differentiates the various Blac
 
 **Figure 2.** Generalized Black Scholes Cost of Carry Adjustment.
 
+Chart 1 shows how the value and the Greeks of a call depend on the price of the underlying and the time to expiration. Close to expiration, gamma and theta are concentrated around the strike price, while vega and rho get smaller.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/greeks-dark.svg">
+  <img src="docs/greeks-light.svg" alt="Six line charts of the value, delta, gamma, theta, vega and rho of a call against the price of the underlying, for 1 month, 6 months and 1 year to expiration. For 1 month, gamma and theta have a sharp peak near the strike of 100. Vega and rho are largest for 1 year.">
+</picture>
+
+**Chart 1.** Value and Greeks of a Call. `black_scholes()` with X = 100, r = 5% and V = 25%.
+
 ### Asian Volatility Adjustment
 
 An Asian option is an option whose payoff is calculated using the average price of the underlying over some period of time rather than the price on the expiration date. As a result, Asian options are also called average price options. The reason that traders use Asian options is that averaging a settlement price over a period of time reduces the affect of manipulation or unusual price movements on the expiration date on the value of the option. As a result, Asian options are often found on strategically important commodities, like crude oil or in markets with intermittent trading.
@@ -187,6 +198,15 @@ M = \frac{2e^{V^2T} - 2e^{V^2t_a}[1+V^2(T-t_a)]}{V^4(T-t_a)^2}
 **Figure 3.** Asian Option Formula.
 
 For a low volatility or a short averaging period, the numerator of M is a small difference of large numbers. The code uses a power series there.
+
+The longer the averaging period, the lower the value of the option (see Chart 2). As the start of the averaging period gets closer to the expiration, the value gets closer to that of an option without averaging.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/asian-dark.svg">
+  <img src="docs/asian-light.svg" alt="Line chart of the value of an Asian call against the start of the averaging period. It rises from 5.49 when averaging over the whole year to 9.46, the value without averaging.">
+</picture>
+
+**Chart 2.** Value of an Asian Call. `asian_76()` with F = 100, X = 100, T = 1, r = 5% and V = 25%.
 
 #### Accuracy
 
@@ -317,6 +337,15 @@ The strike price would be set equal to the conversion cost
 
 **Example 1.** A Heat Rate Call Option.
 
+The correlation matters a lot for the value. When the two prices move together, the spread between them changes little, and the option is worth less (see Chart 3).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/spread-dark.svg">
+  <img src="docs/spread-light.svg" alt="Line chart of the value of the heat rate call option against the correlation. It falls from 8.08 at a correlation of -100% to 5.52 at 0% and 1.27 at 90%, and is close to 0 at 100%.">
+</picture>
+
+**Chart 3.** Value of the Option in Example 1. `kirks_76()` with T = 1 and r = 5%, which the example does not specify.
+
 Another important consideration (not discussed in this write-up) is that volatility and correlation need to be matched to the tenor of the underlying assets. This means that it is necessary to measure the volatility of forward prices rather than spot prices. It may also be necessary to match the volatility and correlation to the correct month. For example, power prices in August may behave very differently than power prices in October or May in certain regions.
 
 Like any model, spread options are subject to the "garbage in = garbage out" problem. However, the relative complexity of modeling commodity prices (the typical underlying for spread options) makes calibrating inputs a key part of the model.
@@ -347,6 +376,15 @@ The early exercise feature of **American commodity options** has value when:
 * Interest rates are high
 * Volatility is low (this makes selling the option less of a good option)
 * The option is in the money
+
+Chart 4 shows the effect on a stock put. When the price of the underlying is low enough, the American put is worth exactly what exercising it pays. The European put is worth less than that, because its owner has to wait for the money.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/early-exercise-dark.svg">
+  <img src="docs/early-exercise-light.svg" alt="Line chart of the value of an American and a European put with a strike of 100 against the price of the underlying. Below a price of about 76, the American put equals the value of exercising it. At a price of 60 it is worth 40, and the European put 35. The difference gets smaller as the price rises: 4.62 and 4.43 at a price of 110.">
+</picture>
+
+**Chart 4.** Early Exercise of an American Put. `american()` and `black_scholes()` with X = 100, T = 1, r = 5%, q = 0 and V = 25%.
 
 There is no exact closed-form solution for American options. However, there are many approximations that are reasonably close to prices produced by open-form solutions (like binomial tree models). Two models are shown below, both created by Bjerksund and Stensland. The first was produced in 1993 and the second in 2002. The second model is a refinement of the first model, adding more complexity, in exchange for better accuracy.
 
