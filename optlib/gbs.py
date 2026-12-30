@@ -9,6 +9,8 @@
 
 # import necessary libaries
 import math
+from collections import namedtuple
+
 from scipy.special import log_ndtr, ndtr, owens_t
 
 
@@ -437,7 +439,7 @@ def _cbnd(a, b, rho):
 #
 # This function is used to choose a starting point for the
 # search functions (Newton and bisection searches).
-# Brenner & Subrahmanyam (1988), Feinstein (1988)
+# Corrado & Miller (1996). At the money, this is the formula of Brenner & Subrahmanyam (1988) and Feinstein (1988)
 def _approx_implied_vol(option_type, fs, x, t, r, b, cp):
     _test_option_type(option_type)
 
@@ -454,7 +456,8 @@ def _approx_implied_vol(option_type, fs, x, t, r, b, cp):
     b = cp - payoff / 2
     c = (payoff ** 2) / math.pi
 
-    v = (a * (b + math.sqrt(b ** 2 + c))) / math.sqrt(t)
+    # far from the money, b ** 2 - c can be negative
+    v = (a * (b + math.sqrt(max(b ** 2 - c, 0)))) / math.sqrt(t)
 
     return v
 
@@ -814,7 +817,8 @@ def kirks_76(option_type, f1, f2, x, t, r, v1, v2, corr):
 
     Returns:
         value (float): Price of the option.
-        delta, gamma, theta, vega, rho (float): Always NaN, this model does not calculate Greeks.
+        delta, gamma, theta, vega, rho (float): Always NaN, because a spread option has a delta, gamma and vega
+            for each asset. Use kirks_76_greeks() to get them.
     """
     if not (f2 + x > 0):
         raise GBS_InputError("Invalid Input. F2 + X must be positive, F2 = {0} and X = {1}".format(f2, x))
@@ -827,9 +831,89 @@ def kirks_76(option_type, f1, f2, x, t, r, v1, v2, corr):
     v = math.sqrt((v1 ** 2) + ((v2 * f_temp) ** 2) - (2 * corr * v1 * v2 * f_temp))
     my_values = _gbs(option_type, fs, 1.0, t, r, b, v)
 
-    # This model does not calculate Greeks. Return NaN, since 0 would mean that there is no risk
+    # The Greeks of the ratio are not those of the spread. Return NaN, since 0 would mean that there is no risk
     nan = float("nan")
     return my_values[0] * (f2 + x), nan, nan, nan, nan, nan
+
+
+SpreadGreeks = namedtuple("SpreadGreeks", [
+    "value", "delta_f1", "delta_f2", "gamma_f1", "gamma_f2", "gamma_cross", "theta", "vega_v1", "vega_v2", "rho",
+    "corr_sensitivity"])
+
+
+# ---------------------------
+# Spread Option Greeks
+def kirks_76_greeks(option_type, f1, f2, x, t, r, v1, v2, corr):
+    """Value and Greeks of a spread option (Kirk's Approximation).
+
+    These are the exact derivatives of the value that kirks_76() returns.
+
+    Args:
+        option_type (str): Type of the option. "p" for put and "c" for call options.
+        f1 (float): Price of first underlying asset.
+        f2 (float): Price of second underlying asset.
+        x (float): Strike price.
+        t (float): Time to expiration in years. 1 for one year, 0.5 for 6 months.
+        r (float): Risk free rate.
+        v1 (float): Implied volatility of the first asset.
+        v2 (float): Implied volatility of the second asset.
+        corr (float): The correlation between the price of asset 1 and the price of asset 2.
+
+    Returns:
+        A named tuple with
+        value (float): Price of the option.
+        delta_f1 (float): First derivative of value w.r.t. price of the first asset.
+        delta_f2 (float): First derivative of value w.r.t. price of the second asset.
+        gamma_f1 (float): Second derivative of value w.r.t. price of the first asset.
+        gamma_f2 (float): Second derivative of value w.r.t. price of the second asset.
+        gamma_cross (float): Derivative of delta_f1 w.r.t. price of the second asset, and of delta_f2 w.r.t. the first.
+        theta (float): Change of value as time passes, per year (minus the derivative w.r.t. t).
+        vega_v1 (float): First derivative of value w.r.t. implied volatility of the first asset.
+        vega_v2 (float): First derivative of value w.r.t. implied volatility of the second asset.
+        rho (float): First derivative of value w.r.t. risk free rates.
+        corr_sensitivity (float): First derivative of value w.r.t. the correlation.
+    """
+    # This also checks the inputs
+    value = kirks_76(option_type, f1, f2, x, t, r, v1, v2, corr)[0]
+
+    # The model is Black 76 for asset 1, with a strike k and a volatility v that both depend on asset 2:
+    #     k = f2 + x,  v = sqrt(v1^2 - 2 * corr * v1 * v2 * w + v2^2 * w^2),  w = f2 / k
+    # So get the derivatives of Black 76, and then apply the chain rule
+    k = f2 + x
+    w = f2 / k
+    v = math.sqrt(v1 ** 2 - 2 * corr * v1 * v2 * w + (v2 * w) ** 2)
+
+    _, delta, gamma, theta, vega, gbs_rho = _gbs_unchecked(option_type, f1, k, t, r, 0, v)
+    d1 = (math.log(f1 / k) + v * v / 2 * t) / (v * math.sqrt(t))
+    d2 = d1 - v * math.sqrt(t)
+
+    # Derivatives of Black 76 that _gbs() does not return. The rho of _gbs() contains the one w.r.t. the strike
+    value_k = -gbs_rho / (t * k)
+    value_fk = -gamma * f1 / k
+    value_kk = gamma * (f1 / k) ** 2
+    value_fv = -vega * d2 / (f1 * v * math.sqrt(t))
+    value_kv = vega * d1 / (k * v * math.sqrt(t))
+    value_vv = vega * d1 * d2 / v
+
+    # Derivatives of v, first w.r.t. w and then w.r.t. f2
+    v_w = (v2 ** 2 * w - corr * v1 * v2) / v
+    v_ww = (v2 ** 2 - v_w ** 2) / v
+    w_f2 = x / k ** 2
+    v_f2 = v_w * w_f2
+    v_f2f2 = v_ww * w_f2 ** 2 - v_w * 2 * w_f2 / k
+
+    return SpreadGreeks(
+        value=value,
+        delta_f1=delta,
+        delta_f2=value_k + vega * v_f2,
+        gamma_f1=gamma,
+        gamma_f2=value_kk + 2 * value_kv * v_f2 + value_vv * v_f2 ** 2 + vega * v_f2f2,
+        gamma_cross=value_fk + value_fv * v_f2,
+        theta=theta,
+        vega_v1=vega * (v1 - corr * v2 * w) / v,
+        vega_v2=vega * (v2 * w - corr * v1) * w / v,
+        rho=-t * value,
+        corr_sensitivity=-vega * v1 * v2 * w / v)
 
 
 # ---------------------------

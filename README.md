@@ -21,11 +21,13 @@ A library to price financial options using closed-form solutions written in Pyth
     * Changed results: all Greeks of American options, rho of `black_76()`, `american_76()` and `asian_76()`, and theta and vega of `asian_76()`. Prices are the same, except `asian_76()` at very low volatility, which was wrong.
     * `kirks_76()` returns NaN instead of 0 for the Greeks, because it does not calculate them.
     * American options no longer fail at very low volatility. Implied volatility is found for more options, and prices that do not determine a volatility raise `GBS_CalculationError`.
+* 12/30/2026 Version 0.7.0
+    * Added `kirks_76_greeks()` for the Greeks of spread options.
+    * The search for implied volatility starts closer to the result. The results are the same.
 
 **TODO List**
 
-1. Add a function for the Greeks of spread options. There are two deltas and two vegas, one for each asset, so they do not fit in the result of `kirks_76()`
-2. Add figures to README.md
+1. Add figures to README.md
 
 ## Installation
 
@@ -61,15 +63,16 @@ Pricing Formulas
 4. `garman_kohlhagen()` FX Options
 5. `asian_76()` Asian Options on Commodities
 6. `kirks_76()` Spread Options (Kirk's Approximation)
-7. `american()` American options
-8. `american_76()` American Commodity Options
+7. `kirks_76_greeks()` Spread Options with Greeks for both assets
+8. `american()` American options
+9. `american_76()` American Commodity Options
 
 Implied Volatility Formulas
 
-9.  `euro_implied_vol()` Implied volatility calculator for European options
-10.  `euro_implied_vol_76()` Implied volatility calculator for European commodity options
-11.  `amer_implied_vol()` Implied volatility calculator for American options
-12.  `amer_implied_vol_76()` Implied volatility calculator for American commodity options
+10.  `euro_implied_vol()` Implied volatility calculator for European options
+11.  `euro_implied_vol_76()` Implied volatility calculator for European commodity options
+12.  `amer_implied_vol()` Implied volatility calculator for American options
+13.  `amer_implied_vol_76()` Implied volatility calculator for American commodity options
 
 Note:
 In honor of the `black_76` model, the `_76` on the end of functions indicates a commodity option.
@@ -607,7 +610,7 @@ The following limitations are also in effect:
 
 1. The Asian Option approximation shouldn't be used for Asian options that are into the Asian option calculation period. It overstates the value at high volatility, see [Accuracy](#accuracy).
 2. The American and American76 approximations break down when `r` < -20%. The limits are set wider in this example for testing purposes, but production code should probably limit interest rates to values between -20% and 100%. In practice, negative interest rates should be extremely rare.
-3. No Greeks are produced for spread options. `kirks_76()` returns NaN for them.
+3. `kirks_76()` returns NaN for the Greeks. Use `kirks_76_greeks()` to get them. They are the Greeks of the approximation, which gets less precise as the strike gets larger compared to the price of asset 2.
 4. These models assume a constant volatility term structure. This has no effect on European options. However, options that are likely to be exercise early (certain American options) and Asian options may be more affected.
 5. The Greeks of American options are finite differences of the price approximation, so they share its errors. These are largest close to the price where early exercise becomes optimal.
 
@@ -625,15 +628,16 @@ Pricing Formulas
 4. `garman_kohlhagen(option_type, fs, x, t, r, rf, v)`
 5. `asian_76(option_type, fs, x, t, t_a, r, v)`
 6. `kirks_76(option_type, f1, f2, x, t, r, v1, v2, corr)`
-7. `american(option_type, fs, x, t, r, q, v)`
-8. `american_76(option_type, fs, x, t, r, v)`
+7. `kirks_76_greeks(option_type, f1, f2, x, t, r, v1, v2, corr)`
+8. `american(option_type, fs, x, t, r, q, v)`
+9. `american_76(option_type, fs, x, t, r, v)`
 
 Implied Volatility Formulas
 
-9. `euro_implied_vol(option_type, fs, x, t, r, q, cp)`
-10. `euro_implied_vol_76(option_type, fs, x, t, r, cp)`
-11. `amer_implied_vol(option_type, fs, x, t, r, q, cp)`
-12. `amer_implied_vol_76(option_type, fs, x, t, r, cp)`
+10. `euro_implied_vol(option_type, fs, x, t, r, q, cp)`
+11. `euro_implied_vol_76(option_type, fs, x, t, r, cp)`
+12. `amer_implied_vol(option_type, fs, x, t, r, q, cp)`
+13. `amer_implied_vol_76(option_type, fs, x, t, r, cp)`
 
 #### Inputs used by all models
 | **Parameter** | **Description**                                              |
@@ -656,7 +660,7 @@ Implied Volatility Formulas
 
 
 #### Outputs
-All of the option pricing functions return an array. The first element of the array is the value of the option, the other elements are the Greeks which measure the sensitivity of the option to changes in inputs. The Greeks are used primarily for risk-management purposes.
+Except for `kirks_76_greeks()`, all of the option pricing functions return an array. The first element of the array is the value of the option, the other elements are the Greeks which measure the sensitivity of the option to changes in inputs. The Greeks are used primarily for risk-management purposes.
 
 | **Output** | **Description**                                                                                                   |
 |------------|-------------------------------------------------------------------------------------------------------------------|
@@ -666,6 +670,24 @@ All of the option pricing functions return an array. The first element of the ar
 | [3]        | **Theta** Change of Value as time passes (annualized). To get a daily Theta, divide by 365 |
 | [4]        | **Vega** Sensitivity of Value to changes in Volatility                                                            |
 | [5]        | **Rho** Sensitivity of Value to changes in risk-free rates. The dividend yield or foreign rate stays the same |
+
+`kirks_76_greeks()` returns a named tuple instead, because a spread option depends on two prices and two volatilities:
+
+| **Output**         | **Description**                                                                       |
+|--------------------|---------------------------------------------------------------------------------------|
+| `value`            | **Value**, the same as `kirks_76()`                                                   |
+| `delta_f1`         | **Delta** Sensitivity of Value to changes in the price of asset 1                     |
+| `delta_f2`         | **Delta** Sensitivity of Value to changes in the price of asset 2                     |
+| `gamma_f1`         | **Gamma** Sensitivity of `delta_f1` to changes in the price of asset 1                |
+| `gamma_f2`         | **Gamma** Sensitivity of `delta_f2` to changes in the price of asset 2                |
+| `gamma_cross`      | **Cross Gamma** Sensitivity of each Delta to changes in the price of the other asset  |
+| `theta`            | **Theta** Change of Value as time passes (annualized)                                 |
+| `vega_v1`          | **Vega** Sensitivity of Value to changes in the volatility of asset 1                 |
+| `vega_v2`          | **Vega** Sensitivity of Value to changes in the volatility of asset 2                 |
+| `rho`              | **Rho** Sensitivity of Value to changes in risk-free rates                            |
+| `corr_sensitivity` | **Correlation Sensitivity** Sensitivity of Value to changes in the correlation        |
+
+For example, `kirks_76_greeks("c", 100, 90, 5, 1, 0.05, 0.3, 0.25, 0.6).delta_f2` is -0.507. A price of asset 2 that is 1 higher lowers the value by about 0.51.
 
 The implied volatility functions return a single value (the implied volatility).
 
@@ -691,6 +713,7 @@ All of the inputs are bounded. While many of these functions will work with inpu
 
 **Implied volatility**
 * Brenner, M. and Subrahmanyam, M. G. (1988). "A Simple Formula to Compute the Implied Standard Deviation". *Financial Analysts Journal*, 44, 80-83. Used to start the search for options at the money.
+* Corrado, C. J. and Miller, T. W. (1996). "A Note on a Simple, Accurate Formula to Compute Implied Standard Deviations". *Journal of Banking & Finance*, 20, 595-603. Extends the formula to other options.
 * Feinstein, S. (1988). "A Source of Unbiased Implied Volatility Forecasts". Working Paper 88-9, Federal Reserve Bank of Atlanta. Derives the same formula independently.
 
 **Books**

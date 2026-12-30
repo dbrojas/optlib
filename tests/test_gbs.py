@@ -20,6 +20,7 @@ from optlib.gbs import (
     garman_kohlhagen,
     black_scholes,
     kirks_76,
+    kirks_76_greeks,
     asian_76,
     american,
     american_76,
@@ -248,6 +249,11 @@ class TestGBS(unittest.TestCase):
         assert_close(_approx_implied_vol(option_type="c", fs=100, x=100, t=1, r=.05, b=0, cp=5),0.131757)
         assert_close(_approx_implied_vol(option_type="c", fs=59, x=60, t=0.25, r=.067, b=0.067, cp=2.82),0.239753)
 
+        # Away from the money, it is less precise
+        for option_type, x in (("c", 90), ("p", 90), ("c", 110), ("p", 110)):
+            price = black_scholes(option_type, 100, x, 1, 0.05, 0.2)[0]
+            assert_close(_approx_implied_vol(option_type, 100, x, 1, 0.05, 0.05, price), 0.2, prec=0.01)
+
         logging.info("Testing GBS Implied Vol")
         assert_close(_gbs_implied_vol("c", 92.45, 107.5, 0.0876712328767123, 0.00192960198828152, 0, 0.162619795863781),0.3)
         assert_close(_gbs_implied_vol("c", 93.0766666666667, 107.75, 0.164383561643836, 0.00266390125346286, 0, 0.584588840095316),0.2878)
@@ -433,6 +439,51 @@ class TestGBS(unittest.TestCase):
 
     def test_kirks_has_no_greeks(self):
         self.assertTrue(all(math.isnan(greek) for greek in kirks_76("c", 110, 100, 5, 1, 0.05, 0.3, 0.3, 0.5)[1:]))
+
+    def test_spread_greeks(self):
+        # The model is exact for a strike of 0, and close for small ones. Reference values are derivatives of the
+        # true price, from a numerical integration over the price of the second asset
+        reference = {
+            "c": (11.6763, 0.5992, -0.5067, 0.0146, 0.0161, -0.0153, -3.8464, 22.9859, 7.8589, -11.6763, -10.3495),
+            "p": (6.9202, -0.3520, 0.4446, 0.0146, 0.0161, -0.0153, -4.0842, 22.9859, 7.8589, -6.9202, -10.3495),
+        }
+        for option_type, expected in reference.items():
+            result = kirks_76_greeks(option_type, 100, 90, 5, 1, 0.05, 0.3, 0.25, 0.6)
+            self.assertEqual(len(result), len(expected))
+            for actual, value in zip(result, expected):
+                assert_close(actual, value, prec=max(0.0002, 0.0025 * abs(value)))
+
+        # Compare to differences of kirks_76(). The strike can be negative
+        def shifted(args, **steps):
+            names = ("f1", "f2", "x", "t", "r", "v1", "v2", "corr")
+            return kirks_76(args[0], *(arg + steps.get(name, 0) for name, arg in zip(names, args[1:])))[0]
+
+        def slope(args, name, h=0.0001):
+            return (shifted(args, **{name: h}) - shifted(args, **{name: -h})) / (2 * h)
+
+        for args in (("c", 100, 60, 40, 1, 0.05, 0.3, 0.4, 0.5),
+                     ("p", 110, 100, -5, 0.25, 0.02, 0.5, 0.2, -0.4),
+                     ("c", 35, 34, 3, 2, 0, 0.35, 0.35, 0.9)):
+            result = kirks_76_greeks(*args)
+            assert_close(result.value, kirks_76(*args)[0])
+            assert_close(result.delta_f1, slope(args, "f1"))
+            assert_close(result.delta_f2, slope(args, "f2"))
+            assert_close(result.theta, -slope(args, "t"), prec=0.0001)
+            assert_close(result.vega_v1, slope(args, "v1"), prec=0.0001)
+            assert_close(result.vega_v2, slope(args, "v2"), prec=0.0001)
+            assert_close(result.rho, slope(args, "r"), prec=0.0001)
+            assert_close(result.corr_sensitivity, slope(args, "corr"), prec=0.0001)
+
+            h = 0.01
+            value = shifted(args)
+            assert_close(result.gamma_f1, (shifted(args, f1=h) - 2 * value + shifted(args, f1=-h)) / h ** 2, prec=0.00001)
+            assert_close(result.gamma_f2, (shifted(args, f2=h) - 2 * value + shifted(args, f2=-h)) / h ** 2, prec=0.00001)
+            assert_close(result.gamma_cross, (shifted(args, f1=h, f2=h) - shifted(args, f1=h, f2=-h)
+                                              - shifted(args, f1=-h, f2=h) + shifted(args, f1=-h, f2=-h)) / (4 * h ** 2),
+                         prec=0.00001)
+
+        with self.assertRaises(GBS_InputError):
+            kirks_76_greeks("c", 110, 100, 5, 1, 0.05, 0.3, 0.3, 5)
 
     def test_invalid_inputs(self):
         nan = float("nan")
