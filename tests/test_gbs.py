@@ -44,11 +44,9 @@ def assert_close(a, b, prec=.000001):
 
     logging.debug("Comparing {0} and {1}. Difference is {2}, Difference Type is {3}".format(a, b, d, d_type))
 
-    result = True if d < prec else False
-    if (__name__ == "__main__") and (result is False):
-        raise AssertionError("FAILED TEST. Comparing {0} and {1}. Difference is {2}, Difference Type is {3}".format(a, b, d, d_type))
-
-    return result
+    # "not (d < prec)" rather than "d >= prec", so that NaN fails too
+    if not (d < prec):
+        raise AssertionError("Comparing {0} and {1}. Difference is {2}, Difference Type is {3}".format(a, b, d, d_type))
 
 
 class TestGBS(unittest.TestCase):
