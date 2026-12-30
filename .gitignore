@@ -1,6 +1,15 @@
+# Python
 __pycache__/
-build/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Packages. Versions up to 0.8.0 also create the last two
 dist/
+build/
 *.egg-info/
 
+# Can contain keys, for example that of the API that versions up to 0.5.1 use
 .env
