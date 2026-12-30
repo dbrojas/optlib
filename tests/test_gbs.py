@@ -369,6 +369,53 @@ class TestGBS(unittest.TestCase):
             for actual, expected, prec in zip(result, reference, (0.1, 0.005, 0.0015, 0.1, 0.1, 1.2)):
                 assert_close(actual, expected, prec=prec)
 
+    def test_american_greeks_are_exact_derivatives(self):
+        # Reference values are derivatives of the formula in THEORY.md, calculated with 50 digits
+        cases = [
+            (american("c", 100, 95, 0.75, 0.04, 0.07, 0.3),
+             (11.42805898, 0.5934118701, 0.01582680455, -4.809021262, 31.75967242, 26.6922496)),
+            (american("p", 100, 110, 1.5, 0.06, 0.02, 0.25),
+             (15.15910068, -0.5472314991, 0.01697140299, -2.12918494, 44.98302364, -55.87699717)),
+            (american("p", 90, 100, 0.4, 0.03, 0.05, 0.15),
+             (11.09101322, -0.8570960585, 0.02371019894, -3.370634361, 11.52315638, -35.29184182)),
+            (american_76("c", 105, 100, 1, 0.08, 0.4),
+             (17.76469348, 0.5959368951, 0.008918554451, -6.510240629, 37.30264334, -11.87860048)),
+            (american_76("p", 95, 100, 2, 0.05, 0.2),
+             (12.69698156, -0.4907181103, 0.01496066366, -2.075231937, 49.56941576, -16.12955404)),
+        ]
+        for result, reference in cases:
+            for actual, expected in zip(result, reference):
+                assert_close(actual / expected, 1, prec=1e-9)
+
+    def test_american_greeks_match_the_value(self):
+        # Compare to differences of the value, for many contracts. At the price where early exercise becomes optimal,
+        # the slope of the value changes, so there it has to be between the slopes on both sides
+        random = np.random.default_rng(3)
+        size = 2000
+        option_type = random.choice(["c", "p"], size)
+        contract = {"fs": random.uniform(70, 130, size), "x": random.uniform(70, 130, size),
+                    "t": random.uniform(0.05, 3, size), "r": random.uniform(0.005, 0.1, size),
+                    "q": random.uniform(0, 0.1, size), "v": random.uniform(0.1, 0.8, size)}
+
+        def value(**steps):
+            return american(option_type, **{name: column + steps.get(name, 0) for name, column in contract.items()})[0]
+
+        greeks = american(option_type, **contract)
+        for name, index, sign, h, precision in (("fs", 1, 1, 1e-4, 1e-4), ("t", 3, -1, 1e-6, 1e-3),
+                                                ("v", 4, 1, 1e-6, 1e-3), ("r", 5, 1, 1e-7, 1e-2)):
+            with self.subTest(name):
+                slopes = np.sort([(value(**{name: h}) - greeks[0]) / h, (greeks[0] - value(**{name: -h})) / h], axis=0)
+                actual = sign * greeks[index]
+                self.assertTrue((actual > slopes[0] - precision).all() and (actual < slopes[1] + precision).all())
+        self.assertGreater(greeks[2].min(), -1e-8)
+
+    def test_american_greeks_of_immediate_exercise(self):
+        # The value is the difference between the price and the strike
+        for result, expected in ((american("p", 50, 100, 1, 0.08, 0, 0.2), (50, -1, 0, 0, 0, 0)),
+                                 (american("c", 200, 100, 1, 0.02, 0.1, 0.2), (100, 1, 0, 0, 0, 0))):
+            for actual, value in zip(result, expected):
+                assert_close(actual, value, prec=1e-9)
+
     def test_american_without_early_exercise_is_european(self):
         for actual, expected in zip(american("c", 100, 95, 1, 0.05, 0, 0.25), black_scholes("c", 100, 95, 1, 0.05, 0.25)):
             assert_close(actual, expected)

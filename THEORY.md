@@ -572,6 +572,32 @@ CBND(a, b, p) = N(a) N(b) + \frac{1}{2 \pi} \int_{0}^{\arcsin p} e^{-\frac{a^2 +
 
 The Bjerksund Stensland 2002 model only needs p = τ and p = -τ. Since t_1 is a fixed part of t_2, τ is the same for all options, so the quadrature uses the same 14 values of z. The exponent is a sum of two products, of (a² + b²) and of ab with a factor that only depends on z. For many options, this is a multiplication of two matrices.
 
+### Greeks of American Options
+
+The Greeks are the exact derivatives of the BS2002 value. Two properties of the model reduce the number of derivatives that have to be calculated.
+
+_The scale of prices_. If S and X are multiplied by a number, the value is multiplied by the same number. So the derivatives with respect to S determine those with respect to X. For a put, the put-call transformation exchanges S and X, so these are its delta and gamma.
+
+```math
+X \frac{\partial C}{\partial X} = C - S \frac{\partial C}{\partial S} \qquad X^2 \frac{\partial^2 C}{\partial X^2} = S^2 \frac{\partial^2 C}{\partial S^2}
+```
+
+_The scale of time_. The value only depends on rT, bT and V²T. So the derivatives with respect to r, b and V determine the one with respect to T. Theta is its opposite.
+
+```math
+T \frac{\partial C}{\partial T} = r \frac{\partial C}{\partial r} + b \frac{\partial C}{\partial b} + \frac{V}{2} \frac{\partial C}{\partial V}
+```
+
+The derivatives with respect to S, r, b and V follow from the formulas above with the chain rule, including those of beta and the early exercise boundaries. They need the derivatives of the cumulative bivariate normal distribution, where n() is the density of the normal distribution:
+
+```math
+\begin{array}{lcl} \frac{\partial}{\partial a} M(a, b, p) & = & n(a) N\left(\frac{b - p a}{\sqrt{1-p^2}}\right) \\
+\frac{\partial^2}{\partial a \partial b} M(a, b, p) & = & \frac{1}{\sqrt{1-p^2}} n(a) n\left(\frac{b - p a}{\sqrt{1-p^2}}\right) \\
+\frac{\partial^2}{\partial a^2} M(a, b, p) & = & -a \frac{\partial}{\partial a} M(a, b, p) - p \frac{\partial^2}{\partial a \partial b} M(a, b, p) \end{array}
+```
+
+At the price where early exercise becomes optimal, delta can jump. At very low volatility, where BS1993 replaces BS2002, the Greeks are finite differences of the value.
+
 ## Limitations
 These functions have been tested for accuracy within an allowable range of inputs (see [Model inputs](README.md#model-inputs) in the README). However, general modeling advice applies to the use of the model. These models depend on a number of assumptions. In plain English, these models assume that the distribution of future prices can be described by variables like implied volatility. To get good results from the model, the model should only be used with reliable inputs.
 
@@ -581,7 +607,7 @@ The following limitations are also in effect:
 2. The American and American76 approximations break down when `r` < -20%. The limits are set wider in this example for testing purposes, but production code should probably limit interest rates to values between -20% and 100%. In practice, negative interest rates should be extremely rare.
 3. `kirks_76()` returns NaN for the Greeks. Use `kirks_76_greeks()` to get them. They are the Greeks of the approximation, which gets less precise as the strike gets larger compared to the price of asset 2.
 4. These models assume a constant volatility term structure. This has no effect on European options. However, options that are likely to be exercise early (certain American options) and Asian options may be more affected.
-5. The Greeks of American options are finite differences of the price approximation, so they share its errors. These are largest close to the price where early exercise becomes optimal.
+5. The Greeks of American options are the derivatives of the price approximation, so they share its errors. These are largest close to the price where early exercise becomes optimal, and delta can jump there.
 
 ## Bibliography
 
