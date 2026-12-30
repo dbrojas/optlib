@@ -409,6 +409,28 @@ class TestGBS(unittest.TestCase):
             assert_close(asian_76("c", 102, 100, t, t_a, 0.05, v)[0],
                          black_76("c", 102, 100, t, 0.05, math.sqrt(math.log(m) / t))[0])
 
+    def test_asian_greeks(self):
+        def price(option_type, t, t_a, v):
+            return asian_76(option_type, 105, 100, t, t_a, 0.05, v)
+
+        h = 0.0001
+        # The last three are on both sides of the switch from a series to the textbook formula, at v^2 * (t - t_a) = 1
+        for t, t_a, v in ((1, 0.5, 0.3), (0.5, 0, 0.2), (0.1, 0.02, 0.01), (1, 1, 0.3),
+                          (2, 0.5, 0.81), (2, 0.5, 0.82), (3, 0, 1.8)):
+            for option_type in "cp":
+                result = price(option_type, t, t_a, v)
+
+                difference = (price(option_type, t, t_a, v + h)[0] - price(option_type, t, t_a, v - h)[0]) / (2 * h)
+                assert_close(result[4], difference, prec=0.001)
+
+                # Second order forward difference, since t_a cannot be negative
+                later = [price(option_type, t + i * h, t_a + i * h, v)[0] for i in range(3)]
+                assert_close(result[3], (3 * later[0] - 4 * later[1] + later[2]) / (2 * h), prec=0.001)
+
+        # Without averaging, it is an European option
+        for actual, expected in zip(price("c", 1, 1, 0.3), black_76("c", 105, 100, 1, 0.05, 0.3)):
+            assert_close(actual, expected)
+
     def test_kirks_has_no_greeks(self):
         self.assertTrue(all(math.isnan(greek) for greek in kirks_76("c", 110, 100, 5, 1, 0.05, 0.3, 0.3, 0.5)[1:]))
 

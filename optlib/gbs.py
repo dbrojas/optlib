@@ -751,8 +751,8 @@ def asian_76(option_type, fs, x, t, t_a, r, v):
         value (float): Price of the option.
         delta (float): First derivative of value with respect to price of underlying.
         gamma (float): Second derivative of value w.r.t price of underlying.
-        theta (float): Theta of a Black 76 option with the averaged volatility.
-        vega (float): Derivative of value w.r.t. the averaged volatility, not w.r.t. v.
+        theta (float): Change of value as time passes, per year. Both t and t_a get smaller.
+        vega (float): First derivative of value w.r.t. implied volatility.
         rho (float): First derivative of value w.r.t. risk free rates.
     """
     # Approximation to value Asian options on commodities
@@ -764,22 +764,37 @@ def asian_76(option_type, fs, x, t, t_a, r, v):
     #     m = 2 * (exp(v^2 * t) - exp(v^2 * t_a) * (1 + v^2 * (t - t_a))) / (v^4 * (t - t_a)^2)
     # With d = v^2 * (t - t_a), this is the same as
     #     log(m) = v^2 * t_a + log(2 * (exp(d) - 1 - d) / d^2)
-    # The last term loses all precision for a small d, so use its power series: 1 + 2d/3! + 2d^2/4! + ...
-    # Without an averaging period d = 0, and v_a = v
+    # The last logarithm is that of a growth factor, which loses all precision for a small d. Use its power series there:
+    # 1 + 2d/3! + 2d^2/4! + ... Without an averaging period d = 0, and v_a = v
     d = (v ** 2) * (t - t_a)
     if d < 1:
-        series = 0
-        term = 1
-        for k in range(3, 23):
-            term *= d / k
-            series += term
-        log_growth = math.log1p(series)
+        growth_minus_1 = 0
+        growth_slope = 0  # derivative of the growth factor w.r.t. d
+        coefficient = 1
+        power = 1
+        for n in range(1, 21):
+            coefficient /= n + 2
+            growth_slope += n * coefficient * power
+            power *= d
+            growth_minus_1 += coefficient * power
+        growth = 1 + growth_minus_1
+        log_growth = math.log1p(growth_minus_1)
     else:
-        log_growth = math.log(2 * (math.expm1(d) - d) / d ** 2)
+        growth = 2 * (math.expm1(d) - d) / d ** 2
+        growth_slope = 2 * (math.expm1(d) / d ** 2 - growth / d)
+        log_growth = math.log(growth)
     v_a = math.sqrt(((v ** 2) * t_a + log_growth) / t)
 
-    # Finally, have the GBS function do the calculation. Averaging can take v_a below the limit for v
-    return _with_fixed_carry_rho(_gbs_unchecked(option_type, fs, x, t, r, b, v_a), t)
+    # Have the GBS function do the calculation. Averaging can take v_a below the limit for v
+    value, delta, gamma, theta, vega, rho = _with_fixed_carry_rho(
+        _gbs_unchecked(option_type, fs, x, t, r, b, v_a), t)
+
+    # These are the theta and vega for a constant v_a, but v_a depends on v, and on time.
+    # As time passes, t and t_a get smaller together, so that t - t_a and d stay the same
+    theta -= vega * (v ** 2 - v_a ** 2) / (2 * v_a * t)
+    vega *= v * (t_a + (t - t_a) * growth_slope / growth) / (v_a * t)
+
+    return value, delta, gamma, theta, vega, rho
 
 
 # ---------------------------

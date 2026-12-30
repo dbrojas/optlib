@@ -18,7 +18,7 @@ A library to price financial options using closed-form solutions written in Pyth
 * 12/30/2026 Version 0.6.0
     * Removed `optlib.api`, `OptionChain` and `Pricehistory`, because TDAmeritrade shut down the API that they used. The last version with this code is 0.5.1.
     * American options work with SciPy 1.14 and later. pandas and requests are no longer required.
-    * Changed results: all Greeks of American options, and rho of `black_76()`, `american_76()` and `asian_76()`. Prices are the same, except `asian_76()` at very low volatility, which was wrong.
+    * Changed results: all Greeks of American options, rho of `black_76()`, `american_76()` and `asian_76()`, and theta and vega of `asian_76()`. Prices are the same, except `asian_76()` at very low volatility, which was wrong.
     * `kirks_76()` returns NaN instead of 0 for the Greeks, because it does not calculate them.
     * American options no longer fail at very low volatility. Implied volatility is found for more options, and prices that do not determine a volatility raise `GBS_CalculationError`.
 
@@ -26,11 +26,10 @@ A library to price financial options using closed-form solutions written in Pyth
 
 1. Since the Asian Option valuation uses an approximation, need to determine the range of acceptable stresses that can be applied to the volatility input
 2. Sub-class the custom assertions in this module to work with "unittest"
-3. Update the vega and theta calculations for Asian Options - currently they are those of a Black 76 option with the averaged volatility.
-4. Add a bibliography referencing the academic papers used as sources
-5. Finish writing documentation formulas for Close-Form approximation for American Options
-6. Refactor the order of parameters for the function calls to replicate the order of parameters in academic literature
-7. Add figures to README.md
+3. Add a bibliography referencing the academic papers used as sources
+4. Finish writing documentation formulas for Close-Form approximation for American Options
+5. Refactor the order of parameters for the function calls to replicate the order of parameters in academic literature
+6. Add figures to README.md
 
 ## Installation
 
@@ -419,8 +418,7 @@ The following limitations are also in effect:
 2. The American and American76 approximations break down when `r` < -20%. The limits are set wider in this example for testing purposes, but production code should probably limit interest rates to values between -20% and 100%. In practice, negative interest rates should be extremely rare.
 3. No Greeks are produced for spread options. `kirks_76()` returns NaN for them.
 4. These models assume a constant volatility term structure. This has no effect on European options. However, options that are likely to be exercise early (certain American options) and Asian options may be more affected.
-5. Vega and theta of Asian options are those of a Black 76 option with the averaged volatility. They are not the sensitivity to the `v` input or to the passing of time.
-6. The Greeks of American options are finite differences of the price approximation, so they share its errors. These are largest close to the price where early exercise becomes optimal.
+5. The Greeks of American options are finite differences of the price approximation, so they share its errors. These are largest close to the price where early exercise becomes optimal.
 
 ## Model Inputs
 This section describes the function calls an inputs needed to call this model:
