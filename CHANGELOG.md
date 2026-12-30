@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
+### Changed
+
+- The Greeks of American options are exact derivatives, instead of finite differences. Delta changes by less than 0.001 for more than 99% of options. Close to the price where early exercise becomes optimal, they no longer mix the two sides
+- Large arrays of American options with Greeks take less than a third of the time. A call for a single option takes about 1.1 ms instead of 0.6 ms
+
 ## [1.0.0] - 2026-12-30
 
 First stable version. The names that can be imported from `optlib` are the public interface.
@@ -138,7 +145,9 @@ Before it was a package, by Davis Edwards.
 - 2017-03-02: Add TeX formulas to describe the calculations
 - 2017-01-01: Create the GBS and Asian option formulas
 
-[Unreleased]: https://github.com/dbrojas/optlib/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/dbrojas/optlib/compare/v1.1.0...HEAD
+
+[1.1.0]: https://github.com/dbrojas/optlib/compare/v1.0.0...v1.1.0
 
 [1.0.0]: https://github.com/dbrojas/optlib/compare/v0.8.0...v1.0.0
 

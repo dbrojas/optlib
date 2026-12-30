@@ -114,10 +114,10 @@ This is the time for 1,000,000 options, on a server with 4 processor cores:
 |--------------------------------------|-----------|----------|
 | European options with Greeks         | 0.06 s    | 0.09 s   |
 | Implied volatility, European options | 0.4 s     | 0.5 s    |
-| American options with Greeks         | 7 s       | 16 s     |
+| American options with Greeks         | 2 s       | 4 s      |
 | Implied volatility, American options | 5 s       | 10 s     |
 
-Large arrays use several threads: from 65,536 rows, or about 7,000 for American options with Greeks. Set `optlib.gbs.MAX_THREADS = 1` to use one, for example if your program already runs several calculations at the same time.
+Arrays with more than 65,536 rows use several threads. Set `optlib.gbs.MAX_THREADS = 1` to use one, for example if your program already runs several calculations at the same time.
 
 ### Model inputs
 
