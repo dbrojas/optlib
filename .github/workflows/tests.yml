@@ -1,0 +1,22 @@
+name: tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # The runner images do not offer the oldest Python versions
+    container: python:${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {python: "3.8", scipy: "scipy==1.5.4"}   # oldest supported
+          - {python: "3.13", scipy: "scipy"}         # latest release
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install "${{ matrix.scipy }}" .
+      - run: python -m unittest discover -s tests

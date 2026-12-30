@@ -1,5 +1,5 @@
 # optlib
-A library to fetch financial option chains and price options using closed-form solutions written in Python. Original code written by Davis Edwards, packaged by Daniel Rojas. MIT License.
+A library to price financial options using closed-form solutions written in Python. Original code written by Davis Edwards, packaged by Daniel Rojas. MIT License.
 
 **Changelog**
 
@@ -15,16 +15,21 @@ A library to fetch financial option chains and price options using closed-form s
 * 08/31/2020 Daniel Rojas, Added functionality to fetch option chains using the TDAmeritrade API.
 * 09/05/2020 Daniel Rojas, Added functionality to fetch historical data using the TDAmeritrade API.
 * 04/10/2021 Daniel Rojas, Write classes to represent API responses
+* 12/30/2026 Version 0.6.0
+    * Removed `optlib.api`, `OptionChain` and `Pricehistory`, because TDAmeritrade shut down the API that they used. The last version with this code is 0.5.1.
+    * American options work with SciPy 1.14 and later. pandas and requests are no longer required.
+    * Changed results: all Greeks of American options, rho of `black_76()`, `american_76()` and `asian_76()`, and theta and vega of `asian_76()`. Prices are the same, except `asian_76()` at very low volatility, which was wrong.
+    * `kirks_76()` returns NaN instead of 0 for the Greeks, because it does not calculate them.
+    * American options no longer fail at very low volatility. Implied volatility is found for more options, and prices that do not determine a volatility raise `GBS_CalculationError`.
 
 **TODO List**
 
 1. Since the Asian Option valuation uses an approximation, need to determine the range of acceptable stresses that can be applied to the volatility input
 2. Sub-class the custom assertions in this module to work with "unittest"
-3. Update the greek calculations for American Options - currently the Greeks are approximated by the greeks from GBS model.
-4. Add a bibliography referencing the academic papers used as sources
-5. Finish writing documentation formulas for Close-Form approximation for American Options
-6. Refactor the order of parameters for the function calls to replicate the order of parameters in academic literature
-7. Add figures to README.md
+3. Add a bibliography referencing the academic papers used as sources
+4. Finish writing documentation formulas for Close-Form approximation for American Options
+5. Refactor the order of parameters for the function calls to replicate the order of parameters in academic literature
+6. Add figures to README.md
 
 ## Installation
 
@@ -41,10 +46,13 @@ source env/bin/activate
 
 and in the `optlib` directory execute
 ```
-python setup.py install
+pip install .
 ```
 
-The `optlib.api` module requires a TDAmeritrade API key. Create a developer account on https://developer.tdameritrade.com/ to get one.
+To run the tests, execute
+```
+python -m unittest discover -s tests
+```
 
 ## Purpose
 
@@ -72,86 +80,6 @@ In honor of the `black_76` model, the `_76` on the end of functions indicates a 
 
 ## Scope
 This model is built to price financial option contracts on a wide variety of financial commodities. These options are widely used and represent the benchmark to which other (more complicated) models are compared. While those more complicated models may outperform these models in specific areas, out-performance is relatively uncommon. By an large, these models have taken on all challengers and remain the de-facto industry standard.
-
-## TDAmeritrade Option Chain API
-This library provides the ability to fetch up-to-date data using TDAmeritrade'sAPI. In order to use this functionality, the user is required to get his own API key. This can be done by creating a developer account on https://developer.tdameritrade.com/.
-
-### Historical Data
-The historical data API accepts the following query parameters.
-* `apikey`. Required. Application consumer key on TDAmeritrade platform.
-* `symbol`. Required. Symbol to get option chain for.
-* `periodType`. The type of period to show. Valid values are `day`, `month`, `year`, or `ytd` (year to date). Default is `day`.
-* `period`. The number of periods to show.
-
-    Example: For a 2 day / 1 min chart, the values would be:
-    * period: 2
-    * periodType: `day`
-    * frequency: 1
-    * frequencyType: `minute`
-
-    Valid `periods` by `periodType` (defaults marked with an asterisk):
-    * `day`: 1, 2, 3, 4, 5, 10*
-    * `month`: 1*, 2, 3, 6
-    * `year`: 1*, 2, 3, 5, 10, 15, 20
-    * `ytd`: 1*
-* `frequencyType`. The type of frequency with which a new candle is formed.
-
-    Valid frequencyTypes by `periodType` (defaults marked with an asterisk):
-    * `day`: `minute`*
-    * `month`: `daily`, `weekly`*
-    * `year`: `daily`, `weekly`, `monthly`*
-    * `ytd`: `daily`, `weekly`*
-* `frequency`. The type of frequency with which a new candle is formed.
-    Valid `frequencyType`s by `periodType` (defaults marked with an asterisk):
-    * `day`: `minute`*
-    * `month`: `daily`, `weekly`*
-    * `year`: `daily`, `weekly`, `monthly`*
-    * `ytd`: `daily`, `weekly`*
-* `startDate`. End date as milliseconds since epoch. If startDate and endDate are provided, period should not be provided. Default is previous trading day.
-* `endDate`. Start date as milliseconds since epoch. If startDate and endDate are provided, period should not be provided.
-* `needExtendedHoursData`. `true` to return extended hours data, `false` for regular market hours only. Default is `true`
-
-### Option Chains
-The option chain API accepts the following query parameters.
-* `apikey`. Required. Application consumer key on TDAmeritrade platform.
-* `symbol`. Required. Symbol to get option chain for.
-* `contractType`. Type of contracts to return in the chain. Can be `CALL`, `PUT`, or `ALL`. Default is `ALL`.
-* `strikeCount`. The number of strikes to return above and below the at-the-money price.
-* `includeQuotes`. Include quotes for options in the option chain. Can be `TRUE` or `FALSE`. Default is `FALSE`.
-* `strategy`. Passing a value returns a Strategy Chain. For more information about strategies refer to https://www.optionsplaybook.com/option-strategies/. Default is `SINGLE`. Possible values are:
-    * `SINGLE`
-    * `ANALYTICAL`: Allows use of the `volatility`, `underlyingPrice`, `interestRate`, and `daysToExpiration` params to calculate theoretical values.
-    * `COVERED`
-    * `VERTICAL`
-    * `CALENDAR`
-    * `STRANGLE`
-    * `STRADDLE`
-    * `BUTTERFLY`
-    * `CONDOR`
-    * `DIAGONAL`
-    * `COLLAR`
-    * `ROLL`
-* `interval`. Strike interval for spread strategy chains (see `strategy` param).
-* `strike`. Provide a strike price to return options only at that strike price.
-* `range`. Returns options for the given range. Default is `ALL`. Possible values are:
-    * `ITM`: In-the-money
-    * `NTM`: Near-the-money
-    * `OTM`: Out-of-the-money
-    * `SAK`: Strikes Above Market
-    * `SBK`: Strikes Below Market
-    * `SNK`: Strikes Near Market
-    * `ALL`: All Strikes
-* `fromDate`. Only return expirations after this date. For strategies, expiration refers to the nearest term expiration in the strategy. Valid ISO-8601 formats are: `yyyy-MM-dd` and `yyyy-MM-dd'T'HH:mm:ssz`.
-* `toDate`: Only return expirations before this date. For strategies, expiration refers to the nearest term expiration in the strategy. Valid ISO-8601 formats are: `yyyy-MM-dd` and `yyyy-MM-dd'T'HH:mm:ssz`.
-* `volatility`. Volatility to use in calculations. Applies only to `ANALYTICAL` strategy chains (see strategy param).
-* `underlyingPrice`. Underlying price to use in calculations. Applies only to ANALYTICAL strategy chains (see `strategy` param).
-* `interestRate`. Interest rate to use in calculations. Applies only to `ANALYTICAL` strategy chains (see `strategy` param).
-* `daysToExpiration`. Days to expiration to use in calculations. Applies only to `ANALYTICAL` strategy chains (see `strategy` param).
-* `expMonth`. Return only options expiring in the specified month. Month is given in the three character format. Example: `JAN`. Default is `ALL`.
-* `optionType`. Type of contracts to return. Default is `ALL`. Possible values are:
-    * `S`: Standard contracts
-    * `NS`: Non-standard contracts
-    * `ALL`: All contracts
 
 ## Theory
 
@@ -456,7 +384,7 @@ Internally, the `Phi()` function is implemented as follows:
 <p align="center"><img src="https://latex.codecogs.com/svg.latex?\phi&space;=&space;e^{\lambda&space;T}&space;F^{\gamma}&space;\biggl[&space;N(d_1)-\frac{I}{F}^{\kappa}&space;N(d_2)&space;\biggr]" title="\phi = e^{\lambda T} F^{\gamma} \biggl[ N(d_1)-\frac{I}{F}^{\kappa} N(d_2) \biggr]" /></p>
 
 ##### Normal Cumulative Density Function (N)
-This is the normal cumulative density function. It can be found described in a variety of statistical textbooks and/or Wikipedia. It is part of the standard `scipy.stats` distribution and imported using the `from scipy.stats import norm` command.
+This is the normal cumulative density function. It can be found described in a variety of statistical textbooks and/or Wikipedia. It is part of SciPy and imported using the `from scipy.special import ndtr` command.
 
 Example:
 <p align="center"><img src="https://latex.codecogs.com/svg.latex?N(d_1)" title="N(d_1)" /></p>
@@ -479,7 +407,7 @@ Where
 * b = upper bound for second variable
 * p = correlation between first and second variables
 
-There is no closed-form solution for this equation. However, several approximations have been developed and are included in the `numpy` library distributed with Anaconda. The Genz 2004 model was chosen for implementation. Alternative models include those developed by Drezner and Wesolowsky (1990) and Drezner (1978). The Genz model improves these other model by going to an accuracy of 14 decimal points (from approximately 8 decimal points and 6 decimal points respectively).
+There is no closed-form solution for this equation. Owen (1956) reduces it to the univariate distribution and a single integral, Owen's T function, which SciPy provides as `scipy.special.owens_t`.
 
 ## Limitations
 These functions have been tested for accuracy within an allowable range of inputs (see "Model Input" section below). However, general modeling advice applies to the use of the model. These models depend on a number of assumptions. In plain English, these models assume that the distribution of future prices can be described by variables like implied volatility. To get good results from the model, the model should only be used with reliable inputs.
@@ -488,8 +416,9 @@ The following limitations are also in effect:
 
 1. The Asian Option approximation shouldn't be used for Asian options that are into the Asian option calculation period.
 2. The American and American76 approximations break down when `r` < -20%. The limits are set wider in this example for testing purposes, but production code should probably limit interest rates to values between -20% and 100%. In practice, negative interest rates should be extremely rare.
-3. No Greeks are produced for spread options
+3. No Greeks are produced for spread options. `kirks_76()` returns NaN for them.
 4. These models assume a constant volatility term structure. This has no effect on European options. However, options that are likely to be exercise early (certain American options) and Asian options may be more affected.
+5. The Greeks of American options are finite differences of the price approximation, so they share its errors. These are largest close to the price where early exercise becomes optimal.
 
 ## Model Inputs
 This section describes the function calls an inputs needed to call this model:

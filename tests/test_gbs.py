@@ -1,5 +1,8 @@
-import unittest
 import logging
+import math
+import unittest
+
+import numpy as np
 
 from optlib.gbs import (
     _psi,
@@ -17,7 +20,13 @@ from optlib.gbs import (
     garman_kohlhagen,
     black_scholes,
     kirks_76,
-    asian_76
+    asian_76,
+    american,
+    american_76,
+    euro_implied_vol,
+    amer_implied_vol,
+    GBS_CalculationError,
+    GBS_InputError
 )
 
 logging.basicConfig(
@@ -44,11 +53,9 @@ def assert_close(a, b, prec=.000001):
 
     logging.debug("Comparing {0} and {1}. Difference is {2}, Difference Type is {3}".format(a, b, d, d_type))
 
-    result = True if d < prec else False
-    if (__name__ == "__main__") and (result is False):
-        raise AssertionError("FAILED TEST. Comparing {0} and {1}. Difference is {2}, Difference Type is {3}".format(a, b, d, d_type))
-
-    return result
+    # "not (d < prec)" rather than "d >= prec", so that NaN fails too
+    if not (d < prec):
+        raise AssertionError("Comparing {0} and {1}. Difference is {2}, Difference Type is {3}".format(a, b, d, d_type))
 
 
 class TestGBS(unittest.TestCase):
@@ -330,6 +337,141 @@ class TestGBS(unittest.TestCase):
 
         logging.info("Testing Rho")
         assert_close(black_scholes("c", fs=72, x=75, t=1, r=0.09, v=0.19)[5], 38.7325050173)
+
+    def test_assert_close_fails_on_mismatch(self):
+        with self.assertRaises(AssertionError):
+            assert_close(1.0, 1.1)
+        with self.assertRaises(AssertionError):
+            assert_close(1.0, float("nan"))
+
+    def test_american_greeks(self):
+        # Reference values from a binomial tree with 4000 steps. The model itself is an approximation,
+        # so the tolerances are wide, but far narrower than the difference with the European Greeks.
+        cases = [
+            (american("p", 100, 100, 1, 0.05, 0, 0.25), (7.974, -0.410, 0.018, -3.089, 37.829, -32.796)),
+            (american("p", 90, 100, 0.5, 0.08, 0.03, 0.3), (12.658, -0.646, 0.023, -4.618, 22.654, -19.988)),
+            (american("c", 100, 100, 1, 0.05, 0.08, 0.25), (8.407, 0.498, 0.017, -3.364, 37.336, 29.761)),
+            (american_76("p", 100, 100, 1, 0.05, 0.25), (9.569, -0.436, 0.016, -4.412, 38.080, -6.963)),
+            (american_76("c", 100, 100, 1, 0.05, 0.25), (9.569, 0.532, 0.016, -4.412, 38.080, -6.963)),
+        ]
+        for result, reference in cases:
+            for actual, expected, prec in zip(result, reference, (0.1, 0.005, 0.0015, 0.1, 0.1, 1.2)):
+                assert_close(actual, expected, prec=prec)
+
+    def test_american_without_early_exercise_is_european(self):
+        for actual, expected in zip(american("c", 100, 95, 1, 0.05, 0, 0.25), black_scholes("c", 100, 95, 1, 0.05, 0.25)):
+            assert_close(actual, expected)
+        for actual, expected in zip(american_76("p", 100, 95, 1, 0, 0.25), black_76("p", 100, 95, 1, 0, 0.25)):
+            assert_close(actual, expected)
+
+    def test_rho_of_options_on_futures(self):
+        h = 0.0001
+        for option_type in "cp":
+            for price in (lambda r: black_76(option_type, 105, 100, 0.75, r, 0.25),
+                          lambda r: asian_76(option_type, 105, 100, 0.75, 0.25, r, 0.25)):
+                difference = (price(0.05 + h)[0] - price(0.05 - h)[0]) / (2 * h)
+                assert_close(price(0.05)[5], difference, prec=0.0001)
+
+    def test_american_low_volatility(self):
+        # These overflowed. With almost no volatility the payoff is known, so the value is
+        # the best discounted payoff over all moments to exercise
+        def certain_value(sign, fs, x, t, r, q):
+            moments = (t * i / 1000 for i in range(1001))
+            return max(0, max(sign * (fs * math.exp(-q * s) - x * math.exp(-r * s)) for s in moments))
+
+        for option_type, fs, x, t, r, q, v in (("p", 100, 102.222, 1.949, 0.003, 0.026, 0.005),
+                                               ("p", 100, 80, 1.164, 0.033, 0.007, 0.012),
+                                               ("c", 100, 80, 0.5, 0.04, 0.02, 0.006),
+                                               ("c", 100, 120, 1, 0.03, 0.01, 0.005)):
+            expected = certain_value(1 if option_type == "c" else -1, fs, x, t, r, q)
+            args = (fs, x, t, r, q, v)
+            assert_close(american(option_type, *args)[0], expected, prec=0.01)
+            # NumPy numbers do not raise an OverflowError
+            result = american(option_type, *map(np.float64, args))
+            assert_close(result[0], expected, prec=0.01)
+            self.assertTrue(all(math.isfinite(greek) for greek in result))
+
+    def test_asian_volatility(self):
+        # For a low volatility, averaging over the whole life divides it by sqrt(3)
+        for v in (0.005, 0.01, 0.02):
+            d1 = v / math.sqrt(3) * math.sqrt(0.1) / 2
+            expected = 100 * math.exp(-0.05 * 0.1) * math.erf(d1 / math.sqrt(2))
+            assert_close(asian_76("c", 100, 100, 0.1, 0, 0.05, v)[0], expected, prec=0.0001)
+
+        # Without averaging, it is an European option
+        assert_close(asian_76("p", 102, 100, 2, 2, 0.05, 0.25)[0], black_76("p", 102, 100, 2, 0.05, 0.25)[0])
+
+        # For a high volatility, the textbook formula is precise. This is on both sides of the switch to a series
+        for v in (0.7, 0.72, 1.5):
+            t, t_a = 2, 0.01
+            m = (2 * math.exp((v ** 2) * t) - 2 * math.exp((v ** 2) * t_a) * (1 + (v ** 2) * (t - t_a))) / (
+                (v ** 4) * ((t - t_a) ** 2))
+            assert_close(asian_76("c", 102, 100, t, t_a, 0.05, v)[0],
+                         black_76("c", 102, 100, t, 0.05, math.sqrt(math.log(m) / t))[0])
+
+    def test_asian_greeks(self):
+        def price(option_type, t, t_a, v):
+            return asian_76(option_type, 105, 100, t, t_a, 0.05, v)
+
+        h = 0.0001
+        # The last three are on both sides of the switch from a series to the textbook formula, at v^2 * (t - t_a) = 1
+        for t, t_a, v in ((1, 0.5, 0.3), (0.5, 0, 0.2), (0.1, 0.02, 0.01), (1, 1, 0.3),
+                          (2, 0.5, 0.81), (2, 0.5, 0.82), (3, 0, 1.8)):
+            for option_type in "cp":
+                result = price(option_type, t, t_a, v)
+
+                difference = (price(option_type, t, t_a, v + h)[0] - price(option_type, t, t_a, v - h)[0]) / (2 * h)
+                assert_close(result[4], difference, prec=0.001)
+
+                # Second order forward difference, since t_a cannot be negative
+                later = [price(option_type, t + i * h, t_a + i * h, v)[0] for i in range(3)]
+                assert_close(result[3], (3 * later[0] - 4 * later[1] + later[2]) / (2 * h), prec=0.001)
+
+        # Without averaging, it is an European option
+        for actual, expected in zip(price("c", 1, 1, 0.3), black_76("c", 105, 100, 1, 0.05, 0.3)):
+            assert_close(actual, expected)
+
+    def test_kirks_has_no_greeks(self):
+        self.assertTrue(all(math.isnan(greek) for greek in kirks_76("c", 110, 100, 5, 1, 0.05, 0.3, 0.3, 0.5)[1:]))
+
+    def test_invalid_inputs(self):
+        nan = float("nan")
+        valid = [100, 100, 1, 0.05, 0.25]
+        for i in range(len(valid)):
+            args = valid[:i] + [nan] + valid[i + 1:]
+            for model in (black_scholes, black_76, american_76):
+                with self.assertRaises(GBS_InputError):
+                    model("c", *args)
+
+        for call in (lambda: asian_76("c", 100, 100, 1, 0.5, 0.05, 0),
+                     lambda: asian_76("c", 100, 100, 1, 1.5, 0.05, 0.25),
+                     lambda: asian_76("c", 100, 100, 1, nan, 0.05, 0.25),
+                     lambda: kirks_76("c", 110, 100, -100, 1, 0.05, 0.3, 0.3, 0.5),
+                     lambda: kirks_76("c", 110, 100, 5, 1, 0.05, 0.3, 0.3, 5),
+                     lambda: euro_implied_vol("c", 100, 100, 0, 0.05, 0, 5),
+                     lambda: black_scholes("x", *valid)):
+            with self.assertRaises(GBS_InputError):
+                call()
+
+    def test_price_without_implied_volatility(self):
+        for implied_vol in (euro_implied_vol, amer_implied_vol):
+            for option_type, x, price in (("c", 150, 0),       # worthless
+                                          ("c", 100, 150),     # above the price of the underlying
+                                          ("p", 100, 150),     # above the strike
+                                          ("c", 50, 40),       # below the value of exercising
+                                          ("c", 100, float("nan"))):
+                with self.assertRaises(GBS_CalculationError):
+                    implied_vol(option_type, 100, x, 0.1, 0.05, 0, price)
+
+    def test_implied_volatility_round_trip(self):
+        for option_type in "cp":
+            for x in (80, 100, 120):
+                for v in (0.1, 0.4, 1.2):
+                    args = (option_type, 100, x, 0.5, 0.05, 0.03)
+                    assert_close(euro_implied_vol(*args, cp=merton(*args, v=v)[0]), v, prec=0.001)
+                    if (option_type, x, v) == ("p", 120, 0.1):
+                        continue  # exercised immediately, so worth 20 at any low volatility
+                    assert_close(amer_implied_vol(*args, cp=american(*args, v=v)[0]), v, prec=0.001)
 
 
 if __name__ == "__main__":
