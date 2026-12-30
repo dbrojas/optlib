@@ -183,8 +183,7 @@ def _american_price(option_type, fs, x, t, r, b, v):
     if option_type == "c":
         return _bjerksund_stensland_2002_price(fs, x, t, r, b, v)
 
-    # Using the put-call transformation: P(X, FS, T, r, b, V) = C(FS, X, T, -b, r-b, V)
-    # WARNING - When reconciling this code back to the B&S paper, the order of variables is different
+    # Using the put-call transformation: P(FS, X, T, r, b, V) = C(X, FS, T, r-b, -b, V)
     #
     # This gives the value of the put only. The Greeks of the transformed call are not the Greeks of the put.
     return _bjerksund_stensland_2002_price(x, fs, t, r - b, -b, v)

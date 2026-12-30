@@ -97,7 +97,7 @@ class TestGBS(unittest.TestCase):
     def test_american_options_testing(self):
 
         logging.info("Testing _Bjerksund_Stensland_2002()")
-        # _american_option(option_type, X, FS, T, b, r, V)
+        # _american_option(option_type, fs, x, t, r, b, v)
         assert_close(_bjerksund_stensland_2002(fs=90, x=100, t=0.5, r=0.1, b=0, v=0.15)[0], 0.8099, prec=.001)
         assert_close(_bjerksund_stensland_2002(fs=100, x=100, t=0.5, r=0.1, b=0, v=0.25)[0], 6.7661, prec=.001)
         assert_close(_bjerksund_stensland_2002(fs=110, x=100, t=0.5, r=0.1, b=0, v=0.35)[0], 15.5137, prec=.001)
@@ -277,32 +277,32 @@ class TestGBS(unittest.TestCase):
 
     def test_external_interface(self):
 
-        # BlackScholes(option_type, X, FS, T, r, V)
+        # black_scholes(option_type, fs, x, t, r, v)
         logging.info("Testing: GBS.BlackScholes")
         assert_close(black_scholes("c", 102, 100, 2, 0.05, 0.25)[0], 20.02128028)
         assert_close(black_scholes("p", 102, 100, 2, 0.05, 0.25)[0], 8.50502208)
 
-        # Merton(option_type, X, FS, T, r, q, V)
+        # merton(option_type, fs, x, t, r, q, v)
         logging.info("Testing: GBS.Merton")
         assert_close(merton("c", 102, 100, 2, 0.05, 0.01, 0.25)[0], 18.63371484)
         assert_close(merton("p", 102, 100, 2, 0.05, 0.01, 0.25)[0], 9.13719197)
 
-        # Black76(option_type, X, FS, T, r, V)
+        # black_76(option_type, fs, x, t, r, v)
         logging.info("Testing: GBS.Black76")
         assert_close(black_76("c", 102, 100, 2, 0.05, 0.25)[0], 13.74803567)
         assert_close(black_76("p", 102, 100, 2, 0.05, 0.25)[0], 11.93836083)
 
-        # garman_kohlhagen(option_type, X, FS, T, b, r, rf, V)
+        # garman_kohlhagen(option_type, fs, x, t, r, rf, v)
         logging.info("Testing: GBS.garman_kohlhagen")
         assert_close(garman_kohlhagen("c", 102, 100, 2, 0.05, 0.01, 0.25)[0], 18.63371484)
         assert_close(garman_kohlhagen("p", 102, 100, 2, 0.05, 0.01, 0.25)[0], 9.13719197)
 
-        # Asian76(option_type, X, FS, T, TA, r, V):
+        # asian_76(option_type, fs, x, t, t_a, r, v)
         logging.info("Testing: Asian76")
         assert_close(asian_76("c", 102, 100, 2, 1.9, 0.05, 0.25)[0], 13.53508930)
         assert_close(asian_76("p", 102, 100, 2, 1.9, 0.05, 0.25)[0], 11.72541446)
 
-        # Kirks76(option_type, X, F1, F2, T, r, V1, V2, corr)
+        # kirks_76(option_type, f1, f2, x, t, r, v1, v2, corr)
         logging.info("Testing: Kirks")
         assert_close(kirks_76("c", f1=37.384913362, f2=42.1774, x=3.0, t=0.043055556, r=0, v1=0.608063, v2=0.608063, corr=.8)[0],0.007649192)
         assert_close(kirks_76("p", f1=37.384913362, f2=42.1774, x=3.0, t=0.043055556, r=0, v1=0.608063, v2=0.608063, corr=.8)[0],7.80013583)
