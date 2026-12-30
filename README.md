@@ -25,6 +25,10 @@ A library to price financial options using closed-form solutions written in Pyth
     * Added `kirks_76_greeks()` for the Greeks of spread options.
     * The search for implied volatility starts closer to the result. The results are the same.
     * Added charts to README.md.
+* 12/30/2026 Version 0.8.0
+    * All functions accept arrays, to calculate many options in one call. See [Arrays](#arrays).
+    * Corrected the Greeks of American options at low volatility. Rounding errors made them wrong for about 1 in 1,000 contracts with a volatility below 8%.
+    * Calls for a single option return Python numbers. Most of them take longer than before, so use arrays instead of a loop.
 
 ## Installation
 
@@ -639,7 +643,13 @@ Where
 * b = upper bound for second variable
 * p = correlation between first and second variables
 
-There is no closed-form solution for this equation. Owen (1956) reduces it to the univariate distribution and a single integral, Owen's T function, which SciPy provides as `scipy.special.owens_t`.
+There is no closed-form solution for this equation. It can be written as an integral over one variable (Drezner and Wesolowsky, 1990), which `optlib` calculates with Gauss-Legendre quadrature:
+
+```math
+CBND(a, b, p) = N(a) N(b) + \frac{1}{2 \pi} \int_{0}^{\arcsin p} e^{-\frac{a^2 + b^2 - 2ab \sin z}{2 \cos^2 z}} dz
+```
+
+The Bjerksund Stensland 2002 model only needs p = τ and p = -τ. Since t_1 is a fixed part of t_2, τ is the same for all options, so the quadrature uses the same 14 values of z. The exponent is a sum of two products, of (a² + b²) and of ab with a factor that only depends on z. For many options, this is a multiplication of two matrices.
 
 ## Limitations
 These functions have been tested for accuracy within an allowable range of inputs (see "Model Input" section below). However, general modeling advice applies to the use of the model. These models depend on a number of assumptions. In plain English, these models assume that the distribution of future prices can be described by variables like implied volatility. To get good results from the model, the model should only be used with reliable inputs.
@@ -655,7 +665,7 @@ The following limitations are also in effect:
 ## Model Inputs
 This section describes the function calls an inputs needed to call this model:
 
-These functions encapsulate the most commonly encountered option pricing formulas. These function primarily figure out the cost-of-carry term (b) and then call the generic version of the function. All of these functions return an array containing the premium and the Greeks.
+These functions encapsulate the most commonly encountered option pricing formulas. These function primarily figure out the cost-of-carry term (b) and then call the generic version of the function. All of these functions return the premium and the Greeks.
 
 #### Public Functions in the Library
 
@@ -697,8 +707,52 @@ Implied Volatility Formulas
 | `cp`           | **Option Price** Used in the implied vol calculations; This is the price of the call or put observed in the market |
 
 
+#### Arrays
+Every input can be a number or an array, a list or a pandas column. With arrays, the functions calculate one option per row, which is much faster than a loop:
+
+```python
+import numpy as np
+from optlib.gbs import american
+
+value, delta, gamma, theta, vega, rho = american(
+    option_type=np.array(["c", "p", "p"]),
+    fs=np.array([100, 100, 100]),
+    x=np.array([95, 100, 105]),
+    t=0.5,
+    r=0.05,
+    q=0.02,
+    v=np.array([0.25, 0.22, 0.2])
+)
+# delta is array([ 0.6717091 , -0.44115912, -0.5907213 ])
+```
+
+Numbers apply to all rows. The inputs are combined by the [broadcasting rules](https://numpy.org/doc/stable/user/basics.broadcasting.html) of NumPy, so a row of strikes and a column of volatilities give a table.
+
+This is the time for 1,000,000 options, on a server with 4 processor cores:
+
+| Model                               | 4 threads | 1 thread |
+|-------------------------------------|-----------|----------|
+| European options with Greeks        | 0.06 s    | 0.09 s   |
+| Implied volatility, European options | 0.4 s    | 0.5 s    |
+| American options with Greeks        | 7 s       | 16 s     |
+| Implied volatility, American options | 5 s      | 10 s     |
+
+Arrays with more than 65,536 rows use several threads (American options with Greeks from about 7,000 rows). Set `optlib.gbs.MAX_THREADS = 1` to use one, for example if your program already runs several calculations at the same time.
+
+**Rows that fail.** If a row has an invalid input, or no implied volatility, its results are NaN. The other rows are not affected. The `logging` module reports it, with the logger `optlib.gbs`:
+
+* `WARNING`: one message per call, which counts the rows by reason. Python prints it by default.
+  ```
+  american: 2 of 1,000,000 rows failed, their results are NaN: 2 with an invalid Time (T)
+  ```
+* `DEBUG`: one message for each of these rows, with its number, input and valid range.
+
+To hide the warnings, use `logging.getLogger("optlib.gbs").setLevel(logging.ERROR)`.
+
+If all inputs are numbers, the functions return numbers, and raise `GBS_InputError` or `GBS_CalculationError` instead.
+
 #### Outputs
-Except for `kirks_76_greeks()`, all of the option pricing functions return an array. The first element of the array is the value of the option, the other elements are the Greeks which measure the sensitivity of the option to changes in inputs. The Greeks are used primarily for risk-management purposes.
+Except for `kirks_76_greeks()`, all of the option pricing functions return six results. The first one is the value of the option, the others are the Greeks which measure the sensitivity of the option to changes in inputs. The Greeks are used primarily for risk-management purposes.
 
 | **Output** | **Description**                                                                                                   |
 |------------|-------------------------------------------------------------------------------------------------------------------|
@@ -730,7 +784,7 @@ For example, `kirks_76_greeks("c", 100, 90, 5, 1, 0.05, 0.3, 0.25, 0.6).delta_f2
 The implied volatility functions return a single value (the implied volatility).
 
 #### Acceptable Range for inputs
-All of the inputs are bounded. While many of these functions will work with inputs outside of these bounds, they haven't been tested and are generally believed to be uncommon. The pricer will return an exception to the caller if an out-of-bounds input is used. If that was a valid input, the code below will need to be modified to allow wider inputs and the testing section updated to test that the models work under the widened inputs.
+All of the inputs are bounded. While many of these functions will work with inputs outside of these bounds, they haven't been tested and are generally believed to be uncommon. The pricer will raise an exception if an out-of-bounds input is used, or return NaN for that row of an array (see [Arrays](#arrays)). If that was a valid input, the code below will need to be modified to allow wider inputs and the testing section updated to test that the models work under the widened inputs.
 
 ## Bibliography
 
@@ -747,7 +801,7 @@ All of the inputs are bounded. While many of these functions will work with inpu
 **American options**
 * Bjerksund, P. and Stensland, G. (1993). "Closed-Form Approximation of American Options". *Scandinavian Journal of Management*, 9, S87-S99.
 * Bjerksund, P. and Stensland, G. (2002). ["Closed Form Valuation of American Options"](https://www.researchgate.net/publication/228801918). Working paper, NHH. Used in `american()` and `american_76()`.
-* Owen, D. B. (1956). ["Tables for Computing Bivariate Normal Probabilities"](https://doi.org/10.1214/aoms/1177728074). *Annals of Mathematical Statistics*, 27(4), 1075-1090. Used for the cumulative bivariate normal distribution.
+* Drezner, Z. and Wesolowsky, G. O. (1990). ["On the Computation of the Bivariate Normal Integral"](https://doi.org/10.1080/00949659008811236). *Journal of Statistical Computation and Simulation*, 35, 101-107. Used for the cumulative bivariate normal distribution.
 
 **Implied volatility**
 * Brenner, M. and Subrahmanyam, M. G. (1988). "A Simple Formula to Compute the Implied Standard Deviation". *Financial Analysts Journal*, 44, 80-83. Used to start the search for options at the money.
