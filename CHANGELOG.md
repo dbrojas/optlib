@@ -7,9 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-30
+
+First stable version. The names that can be imported from `optlib` are the public interface.
+
+### Added
+
+- All functions and exceptions can be imported from `optlib`, for example `from optlib import american`. Imports from `optlib.gbs` still work
+- `AUTHORS.md`
+- Tests with every Python version from 3.8 to 3.15, and a code checker
+
 ### Changed
 
 - Divide the documentation: the README describes how to use the library, and `THEORY.md` and `CHANGELOG.md` contain the rest
+- Replace `setup.py` by `pyproject.toml`, with complete information about the package
+- NumPy 1.17.3 is the oldest version that is supported
 
 ## [0.8.0] - 2026-12-30
 
@@ -66,6 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The functions of `optlib.api` list their parameters (added on 2022-11-18, without a new version number)
 - Use requests instead of curl for the TD Ameritrade API ([@wassname](https://github.com/wassname))
 
 ## [0.5.0] - 2021-05-21
@@ -125,22 +138,24 @@ Before it was a package, by Davis Edwards.
 - 2017-03-02: Add TeX formulas to describe the calculations
 - 2017-01-01: Create the GBS and Asian option formulas
 
-[Unreleased]: https://github.com/dbrojas/optlib/compare/4560d04...HEAD
+[Unreleased]: https://github.com/dbrojas/optlib/compare/v1.0.0...HEAD
 
-[0.8.0]: https://github.com/dbrojas/optlib/compare/6b8f684...4560d04
+[1.0.0]: https://github.com/dbrojas/optlib/compare/v0.8.0...v1.0.0
 
-[0.7.0]: https://github.com/dbrojas/optlib/compare/23c2a69...6b8f684
+[0.8.0]: https://github.com/dbrojas/optlib/compare/v0.7.0...v0.8.0
 
-[0.6.0]: https://github.com/dbrojas/optlib/compare/c6a975d...23c2a69
+[0.7.0]: https://github.com/dbrojas/optlib/compare/v0.6.0...v0.7.0
 
-[0.5.1]: https://github.com/dbrojas/optlib/compare/398dad3...f205a74
+[0.6.0]: https://github.com/dbrojas/optlib/compare/v0.5.1...v0.6.0
 
-[0.5.0]: https://github.com/dbrojas/optlib/compare/6df338b...398dad3
+[0.5.1]: https://github.com/dbrojas/optlib/compare/v0.5.0...v0.5.1
 
-[0.4.0]: https://github.com/dbrojas/optlib/compare/2553ff6...6df338b
+[0.5.0]: https://github.com/dbrojas/optlib/compare/v0.4.0...v0.5.0
 
-[0.3.0]: https://github.com/dbrojas/optlib/compare/a54c77e...2553ff6
+[0.4.0]: https://github.com/dbrojas/optlib/compare/v0.3.0...v0.4.0
 
-[0.2.0]: https://github.com/dbrojas/optlib/compare/2d4cc0a...a54c77e
+[0.3.0]: https://github.com/dbrojas/optlib/compare/v0.2.0...v0.3.0
 
-[0.1.0]: https://github.com/dbrojas/optlib/commits/2d4cc0a
+[0.2.0]: https://github.com/dbrojas/optlib/compare/v0.1.0...v0.2.0
+
+[0.1.0]: https://github.com/dbrojas/optlib/releases/tag/v0.1.0

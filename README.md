@@ -1,5 +1,7 @@
 # optlib
 
+[![tests](https://github.com/dbrojas/optlib/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/dbrojas/optlib/actions/workflows/tests.yml)
+
 Prices financial options with closed-form formulas, in Python. `optlib` calculates the value, the Greeks and the implied volatility of a single option, or of millions of options at once.
 
 - [Purpose](#purpose)
@@ -42,18 +44,21 @@ The functions that end with `_76` are for commodities, after the Black 76 model.
 pip install git+https://github.com/dbrojas/optlib.git
 ```
 
+To install one of the [versions](CHANGELOG.md), add its tag, for example `optlib.git@v1.0.0`.
+
 Do not use `pip install optlib`. The package with that name on PyPI is a different project.
 
-To work on the library itself, clone the repository, install it and run the tests:
+To work on the library itself, clone the repository, install it with the tools for development, and run the tests and the code checker:
 
 ```bash
 git clone https://github.com/dbrojas/optlib.git
 cd optlib
-pip install .
+pip install -e ".[dev]"
 python -m unittest discover -s tests
+ruff check .
 ```
 
-After a change to the models, draw the charts of the documentation again. This requires matplotlib:
+After a change to the models, draw the charts of the documentation again:
 
 ```bash
 python docs/charts.py
@@ -66,7 +71,7 @@ python docs/charts.py
 An American put on a stock at a price of 100, with a strike of 95, 6 months to expiration, an interest rate of 5%, a dividend yield of 2% and a volatility of 25%:
 
 ```python
-from optlib.gbs import american
+from optlib import american
 
 value, delta, gamma, theta, vega, rho = american("p", fs=100, x=95, t=0.5, r=0.05, q=0.02, v=0.25)
 # value is 4.0977, delta is -0.3256
@@ -75,7 +80,7 @@ value, delta, gamma, theta, vega, rho = american("p", fs=100, x=95, t=0.5, r=0.0
 The volatility that explains a price of 4.20 for the same option:
 
 ```python
-from optlib.gbs import amer_implied_vol
+from optlib import amer_implied_vol
 
 amer_implied_vol("p", fs=100, x=95, t=0.5, r=0.05, q=0.02, cp=4.20)
 # 0.2540
@@ -87,7 +92,7 @@ Every input can be a number or an array, a list or a pandas column. With arrays,
 
 ```python
 import numpy as np
-from optlib.gbs import american
+from optlib import american
 
 value, delta, gamma, theta, vega, rho = american(
     option_type=np.array(["c", "p", "p"]),
@@ -201,4 +206,4 @@ To hide the warnings, use `logging.getLogger("optlib.gbs").setLevel(logging.ERRO
 
 ## License
 
-[MIT](LICENSE). Original code by Davis Edwards, packaged by Daniel Rojas.
+[MIT](LICENSE). See [AUTHORS.md](AUTHORS.md) for the contributors.
