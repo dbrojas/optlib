@@ -8,6 +8,8 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # The runner images do not offer the oldest Python versions
+    container: python:${{ matrix.python }}
     strategy:
       fail-fast: false
       matrix:
@@ -16,8 +18,5 @@ jobs:
           - {python: "3.13", scipy: "scipy"}         # latest release
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
       - run: pip install "${{ matrix.scipy }}" .
       - run: python -m unittest discover -s tests
