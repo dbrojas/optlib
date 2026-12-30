@@ -24,12 +24,8 @@ A library to price financial options using closed-form solutions written in Pyth
 
 **TODO List**
 
-1. Since the Asian Option valuation uses an approximation, need to determine the range of acceptable stresses that can be applied to the volatility input
-2. Sub-class the custom assertions in this module to work with "unittest"
-3. Add a bibliography referencing the academic papers used as sources
-4. Finish writing documentation formulas for Close-Form approximation for American Options
-5. Refactor the order of parameters for the function calls to replicate the order of parameters in academic literature
-6. Add figures to README.md
+1. Add a function for the Greeks of spread options. There are two deltas and two vegas, one for each asset, so they do not fit in the result of `kirks_76()`
+2. Add figures to README.md
 
 ## Installation
 
@@ -158,7 +154,7 @@ In the case of Asian options on futures, it is possible to use a modified Black-
 <p align="center"><img src="https://latex.codecogs.com/svg.latex?V_a&space;=&space;\sqrt{\frac{ln(M)}{T}}" title="V_a = \sqrt{\frac{ln(M)}{T}}" /></p>
 
 with the intermediate calculation
-<p align="center"><img src="https://latex.codecogs.com/svg.latex?M&space;=&space;\frac{2e^{V^2T}&space;-&space;2e^{V^2T}[1&plus;V^2(T-t)]}{V^4(T-t)^2}" title="M = \frac{2e^{V^2T} - 2e^{V^2T}[1+V^2(T-t)]}{V^4(T-t)^2}" /></p>
+<p align="center"><img src="https://latex.codecogs.com/svg.latex?M&space;=&space;\frac{2e^{V^2T}&space;-&space;2e^{V^2t_a}[1&plus;V^2(T-t_a)]}{V^4(T-t_a)^2}" title="M = \frac{2e^{V^2T} - 2e^{V^2t_a}[1+V^2(T-t_a)]}{V^4(T-t_a)^2}" /></p>
 
 | Symbol | Meaning |
 |--------|-----------------------------------------------------------------------------------------------------------------|
@@ -168,6 +164,24 @@ with the intermediate calculation
 
 **Figure 3.** Asian Option Formula.
 
+For a low volatility or a short averaging period, the numerator of M is a small difference of large numbers. The code uses a power series there.
+
+#### Accuracy
+
+The approximation gets worse as volatility rises and as the averaging period gets longer. This is the error of `asian_76()` compared to a Monte Carlo simulation, for a call with F = 100, X = 100, T = 1 and r = 5%:
+
+| Volatility | Averaging over the whole year (t_a = 0) | Averaging over the last 6 months (t_a = 0.5) |
+|------------|------------------------------------------|-----------------------------------------------|
+| 20%        | +0.2%                                    | 0.0%                                          |
+| 50%        | +1.3%                                    | +0.2%                                         |
+| 80%        | +3.3%                                    | +0.4%                                         |
+| 120%       | +7.4%                                    | +0.9%                                         |
+| 200%       | +19%                                     | +2%                                           |
+
+Errors relative to the price are larger for options that are far out of the money, even at a low volatility. For example, with X = 130, a volatility of 20% and averaging over the whole year, the result is 0.050 instead of 0.060.
+
+The simulation used 160,000 pairs of antithetic paths with 300 averaging points, and the geometric average as control variate. The standard error of the values in the table is about 0.1% of the price or less, except for a volatility of 200%, where it is about 0.4%.
+
 
 ### Spread Option (Kirk's Approximation) Calculation
 
@@ -175,11 +189,9 @@ Spread options are based on the spread between two commodity prices. They are co
 
 Analytic formulas similar to the Black Scholes equation are commonly used to value commodity spread options. One such formula is called *Kirk’s approximation*. While an exact closed form solution does not exist to value spread options, approximate solutions can give reasonably accurate results.  Kirk’s approximation uses a Black Scholes style framework to analyze the joint distribution that results from the ratio of two log-normal distributions.
 
-In a Black Scholes equation, the distribution of price returns is assumed to be normally distributed on the expiration date. Kirk’s approximation builds on the Black Scholes framework by taking advantage of the fact that the ratio of two log-normal distributions is approximately normally distributed.  By modeling a ratio of two prices rather than the spread between the prices, Kirk’s approximation can use the same formulas designed for options based on a single underlying. In other words, Kirk’s approximation uses an algebraic transformation to fit the spread option into the Black Scholes framework.
+In a Black Scholes equation, the distribution of price returns is assumed to be normally distributed on the expiration date. Kirk’s approximation builds on the Black Scholes framework by taking advantage of the fact that the ratio of two log-normally distributed prices is log-normally distributed too.  By modeling a ratio of two prices rather than the spread between the prices, Kirk’s approximation can use the same formulas designed for options based on a single underlying. In other words, Kirk’s approximation uses an algebraic transformation to fit the spread option into the Black Scholes framework.
 
-The payoff of a spread option is show in Figure 4.
-
-**Figure 4.** Spread Option Payoff.
+The payoff of a spread option is shown in Figure 4.
 
 <p align="center"><img src="https://latex.codecogs.com/svg.latex?C&space;=&space;max[F_1&space;-&space;F_2&space;-&space;X,&space;0]" title="C = max[F_1 - F_2 - X, 0]" /></p>
 
@@ -222,14 +234,14 @@ The ratio implies that the option is profitable to exercise (*in the money*) whe
 
 **Figure 6.** Kirk's Approximation Ratio.
 
-The key complexity is determining the appropriate volatility that needs to be used in the equation. The “approximation” which defines Kirk’s approximation is the assumption that the ratio of two log-normal distributions is normally distributed. That assumption makes it possible to estimate the volatility needed for the modified Black Scholes style equation (see Figure 7).
+The key complexity is determining the appropriate volatility that needs to be used in the equation. The “approximation” which defines Kirk’s approximation is the assumption that the price of asset 2 plus the strike price (F_2 + X) is log-normally distributed, although only F_2 is. That assumption makes it possible to estimate the volatility needed for the modified Black Scholes style equation (see Figure 7).
 
 <p align="center"><img src="https://latex.codecogs.com/svg.latex?V&space;=&space;\sqrt{&space;V_1^{2}&plus;&space;\biggl[V_2\frac{F_2}{F_2&plus;X}\biggr]^2&space;-&space;2\rho&space;V_1&space;V_2&space;\frac{F_2}{F_2&plus;X}&space;}" title="V = \sqrt{ V_1^{2}+ \biggl[V_2\frac{F_2}{F_2+X}\biggr]^2 - 2\rho V_1 V_2 \frac{F_2}{F_2+X} }" /></p>
 
 |    Symbol    |    Meaning    |
 |--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 |    V   |    **Volatility**. The Kirk's approximation volatility that will be placed into the formula shown in Figure 6    |
-|    V1    |    **Volatility of Asset 1**.   The strike, or exercise, price of the option.    |
+|    V1    |    **Volatility of Asset 1**. The volatility of the first asset.    |
 |    V2    |    **Volatility of Asset 2**. The volatility of the second asset   |
 |    ρ    |    **Correlation**. The correlation between price of asset 1 and the price of asset 2.    |
 
@@ -287,17 +299,15 @@ The early exercise feature of **American commodity options** has value when:
 
 There is no exact closed-form solution for American options. However, there are many approximations that are reasonably close to prices produced by open-form solutions (like binomial tree models). Two models are shown below, both created by Bjerksund and Stensland. The first was produced in 1993 and the second in 2002. The second model is a refinement of the first model, adding more complexity, in exchange for better accuracy.
 
-#### Put-Call Parity
-Because of Put/Call parity, it is possible to use a call valuation formula to calculate the value of a put option.
+#### Put-Call Transformation
+Because a put is the right to exchange the underlying for the strike, and a call the right to exchange the strike for the underlying, it is possible to use a call valuation formula to calculate the value of a put option.
 
 <p align="center"><img src="https://latex.codecogs.com/svg.latex?P(S,X,T,r,b,V)&space;=&space;C(X,S,T,r-b,-b,V)" title="P(S,X,T,r,b,V) = C(X,S,T,r-b,-b,V)" /></p>
 
-or using the order of parameters used in this library:
-
-<p align="center"><img src="https://latex.codecogs.com/svg.latex?P(X,S,T,b,r,V)&space;=&space;C(S,X,T,-b,r-b,V)" title="P(X,S,T,b,r,V) = C(S,X,T,-b,r-b,V)" /></p>
+This gives the value of the put, but not its Greeks: the delta of the call on the right is the sensitivity to X, not to S.
 
 #### Bjerksund Stensland 1993 (BS1993)
-There is no closed form solution for American options, and there are multiple people who have developed closed-form approximations to value American options. This is one such approximation. However, this approximation is no longer in active use by the public interface. It is primarily included as a secondary test on the BS2002 calculation. This function uses a numerical approximation to estimate the value of an American option. It does this by estimating a early exercise boundary and analytically estimating the probability of hitting that boundary. This uses the same inputs as a Generalized Black Scholes model:
+There is no closed form solution for American options, and there are multiple people who have developed closed-form approximations to value American options. This is one such approximation. It is included as a secondary test on the BS2002 calculation, and replaces it for very low volatilities, where the terms of BS2002 get too large to calculate. This function uses a numerical approximation to estimate the value of an American option. It does this by estimating an early exercise boundary and analytically estimating the probability of hitting that boundary. This uses the same inputs as a Generalized Black Scholes model:
 
 ```
     FS = Forward or spot price (abbreviated FS in code, F in formulas below)
@@ -310,7 +320,7 @@ There is no closed form solution for American options, and there are multiple pe
 
 _Intermediate Calculations_. To be consistent with the Bjerksund Stensland paper, this write-up uses similar notation. Please note that both a capital B (B_0 and B_Infinity), a lower case b, and the Greek symbol Beta are all being used. B_0 and B_infinity represent that optimal exercise boundaries in edge cases (for call options where T=0 and T=infinity respectively), lower case b is the cost of carry (passed in as an input), and Beta is an intermediate calculations.
 
-<p align="center"><img src="https://latex.codecogs.com/svg.latex?\begin{array}{lcl}&space;\beta&space;&&space;=&space;&&space;(0.5&space;-&space;\frac{b}{V^2})&space;&plus;&space;\sqrt{(\frac{b}{V^2}&space;-&space;0.5)^2&space;&plus;&space;2&space;\frac{r}{V^2}}&space;\\&space;B_\infty&space;&&space;=&space;&&space;\frac{\beta}{\beta-1}&space;X&space;\\&space;B_0&space;&&space;=&space;&&space;max\biggl[X,&space;(\frac{r}{r-b})&space;X\biggr]&space;\\&space;h_1&space;&&space;=&space;&&space;-&space;b&space;T&space;&plus;&space;2&space;V&space;\sqrt{T}&space;\frac{B_0}{B_\infty-B_0}&space;\\&space;\end{array}" title="\begin{array}{lcl} \beta & = & (0.5 - \frac{b}{V^2}) + \sqrt{(\frac{b}{V^2} - 0.5)^2 + 2 \frac{r}{V^2}} \\ B_\infty & = & \frac{\beta}{\beta-1} X \\ B_0 & = & max\biggl[X, (\frac{r}{r-b}) X\biggr] \\ h_1 & = & - b T + 2 V \sqrt{T} \frac{B_0}{B_\infty-B_0} \\ \end{array}" /></p>
+<p align="center"><img src="https://latex.codecogs.com/svg.latex?\begin{array}{lcl}&space;\beta&space;&&space;=&space;&&space;(0.5&space;-&space;\frac{b}{V^2})&space;&plus;&space;\sqrt{(\frac{b}{V^2}&space;-&space;0.5)^2&space;&plus;&space;2&space;\frac{r}{V^2}}&space;\\&space;B_\infty&space;&&space;=&space;&&space;\frac{\beta}{\beta-1}&space;X&space;\\&space;B_0&space;&&space;=&space;&&space;max\biggl[X,&space;(\frac{r}{r-b})&space;X\biggr]&space;\\&space;h_1&space;&&space;=&space;&&space;min\biggl[0,&space;-(b&space;T&space;&plus;&space;2&space;V&space;\sqrt{T})&space;\frac{B_0}{B_\infty-B_0}\biggr]&space;\end{array}" title="\begin{array}{lcl} \beta & = & (0.5 - \frac{b}{V^2}) + \sqrt{(\frac{b}{V^2} - 0.5)^2 + 2 \frac{r}{V^2}} \\ B_\infty & = & \frac{\beta}{\beta-1} X \\ B_0 & = & max\biggl[X, (\frac{r}{r-b}) X\biggr] \\ h_1 & = & min\biggl[0, -(b T + 2 V \sqrt{T}) \frac{B_0}{B_\infty-B_0}\biggr] \end{array}" /></p>
 
 _Calculate the Early Exercise Boundary (i)_. The lower case i represents the early exercise boundary. Alpha is an intermediate calculation.
 
@@ -331,6 +341,8 @@ Due to the approximation, it is sometime possible to get a value slightly smalle
 #### Bjerksund Stensland 2002 (BS2002)
 Source: https://www.researchgate.net/publication/228801918
 
+This refines the 1993 model by dividing the time to expiration into two periods, each with its own early exercise boundary. It has the same inputs:
+
 ```
     FS = Forward or spot price (abbreviated FS in code, F in formulas below)
     X = Strike Price
@@ -340,13 +352,32 @@ Source: https://www.researchgate.net/publication/228801918
     V = volatility
 ```
 
+_Intermediate Calculations_. Beta, B_0 and B_infinity are the same as in the 1993 model. The first period ends at t_1, the second at expiration.
+
+<p align="center"><img src="https://latex.codecogs.com/svg.latex?\begin{array}{lcl}&space;t_1&space;&&space;=&space;&&space;\frac{\sqrt{5}-1}{2}&space;T&space;\\&space;t_2&space;&&space;=&space;&&space;T&space;\\&space;h_1&space;&&space;=&space;&&space;-(b&space;t_1&space;&plus;&space;2&space;V&space;\sqrt{t_1})&space;\frac{X^2}{(B_\infty-B_0)&space;B_0}&space;\\&space;h_2&space;&&space;=&space;&&space;-(b&space;t_2&space;&plus;&space;2&space;V&space;\sqrt{t_2})&space;\frac{X^2}{(B_\infty-B_0)&space;B_0}&space;\end{array}" title="\begin{array}{lcl} t_1 & = & \frac{\sqrt{5}-1}{2} T \\ t_2 & = & T \\ h_1 & = & -(b t_1 + 2 V \sqrt{t_1}) \frac{X^2}{(B_\infty-B_0) B_0} \\ h_2 & = & -(b t_2 + 2 V \sqrt{t_2}) \frac{X^2}{(B_\infty-B_0) B_0} \end{array}" /></p>
+
+_Calculate the Early Exercise Boundaries (I_1 and I_2)_. I_2 applies during the first period, and I_1 during the second.
+
+<p align="center"><img src="https://latex.codecogs.com/svg.latex?\begin{array}{lcl}&space;I_1&space;&&space;=&space;&&space;B_0&space;&plus;&space;(B_\infty-B_0)(1&space;-&space;e^{h_1})&space;\\&space;I_2&space;&&space;=&space;&&space;B_0&space;&plus;&space;(B_\infty-B_0)(1&space;-&space;e^{h_2})&space;\\&space;\alpha_1&space;&&space;=&space;&&space;(I_1-X)&space;I_1^{-\beta}&space;\\&space;\alpha_2&space;&&space;=&space;&&space;(I_2-X)&space;I_2^{-\beta}&space;\end{array}" title="\begin{array}{lcl} I_1 & = & B_0 + (B_\infty-B_0)(1 - e^{h_1}) \\ I_2 & = & B_0 + (B_\infty-B_0)(1 - e^{h_2}) \\ \alpha_1 & = & (I_1-X) I_1^{-\beta} \\ \alpha_2 & = & (I_2-X) I_2^{-\beta} \end{array}" /></p>
+
+Check for immediate exercise.
+
+<p align="center"><img src="https://latex.codecogs.com/svg.latex?Value&space;=&space;F&space;-&space;X&space;\text{&space;if&space;}&space;F&space;\geq&space;I_2" title="Value = F - X \text{ if } F \geq I_2" /></p>
+
+If no immediate exercise, approximate the early exercise price. The functions Phi and Psi are described below.
+
+<p align="center"><img src="https://latex.codecogs.com/svg.latex?\begin{array}{lcl}&space;Value&space;&&space;=&space;&&space;\alpha_2&space;F^\beta&space;\\&space;&&space;-&space;&&space;\alpha_2&space;\phi(F,t_1,\beta,I_2,I_2,r,b,V)&space;\\&space;&&space;&plus;&space;&&space;\phi(F,t_1,1,I_2,I_2,r,b,V)&space;\\&space;&&space;-&space;&&space;\phi(F,t_1,1,I_1,I_2,r,b,V)&space;\\&space;&&space;-&space;&&space;X&space;\phi(F,t_1,0,I_2,I_2,r,b,V)&space;\\&space;&&space;&plus;&space;&&space;X&space;\phi(F,t_1,0,I_1,I_2,r,b,V)&space;\\&space;&&space;&plus;&space;&&space;\alpha_1&space;\phi(F,t_1,\beta,I_1,I_2,r,b,V)&space;\\&space;&&space;-&space;&&space;\alpha_1&space;\psi(F,t_2,\beta,I_1,I_2,I_1,t_1,r,b,V)&space;\\&space;&&space;&plus;&space;&&space;\psi(F,t_2,1,I_1,I_2,I_1,t_1,r,b,V)&space;\\&space;&&space;-&space;&&space;\psi(F,t_2,1,X,I_2,I_1,t_1,r,b,V)&space;\\&space;&&space;-&space;&&space;X&space;\psi(F,t_2,0,I_1,I_2,I_1,t_1,r,b,V)&space;\\&space;&&space;&plus;&space;&&space;X&space;\psi(F,t_2,0,X,I_2,I_1,t_1,r,b,V)&space;\end{array}" title="\begin{array}{lcl} Value & = & \alpha_2 F^\beta \\ & - & \alpha_2 \phi(F,t_1,\beta,I_2,I_2,r,b,V) \\ & + & \phi(F,t_1,1,I_2,I_2,r,b,V) \\ & - & \phi(F,t_1,1,I_1,I_2,r,b,V) \\ & - & X \phi(F,t_1,0,I_2,I_2,r,b,V) \\ & + & X \phi(F,t_1,0,I_1,I_2,r,b,V) \\ & + & \alpha_1 \phi(F,t_1,\beta,I_1,I_2,r,b,V) \\ & - & \alpha_1 \psi(F,t_2,\beta,I_1,I_2,I_1,t_1,r,b,V) \\ & + & \psi(F,t_2,1,I_1,I_2,I_1,t_1,r,b,V) \\ & - & \psi(F,t_2,1,X,I_2,I_1,t_1,r,b,V) \\ & - & X \psi(F,t_2,0,I_1,I_2,I_1,t_1,r,b,V) \\ & + & X \psi(F,t_2,0,X,I_2,I_1,t_1,r,b,V) \end{array}" /></p>
+
+_Compare to European Value_. As in the 1993 model, the result is at least the European value.
+<p align="center"><img src="https://latex.codecogs.com/svg.latex?Value_{BS2002}&space;=&space;Max&space;\biggl[&space;Value,&space;Value_{GBS}&space;\biggr]" title="Value_{BS2002} = Max \biggl[ Value, Value_{GBS} \biggr]" /></p>
+
 #### Psi
 Psi is an intermediate calculation used by the Bjerksund Stensland 2002 approximation.
 <p align="center"><img src="https://latex.codecogs.com/svg.latex?\psi(F,&space;t_2,&space;\gamma,&space;H,&space;I_2,&space;I_1,&space;t_1,&space;r,&space;b,&space;V)" title="\psi(F, t_2, \gamma, H, I_2, I_1, t_1, r, b, V)" /></p>
 
 _Intermediate calculations_.
 The Psi function has a large number of intermediate calculations. For clarity, these are loosely organized into groups with each group used to simplify the next set of intermediate calculations.
-<p align="center"><img src="https://latex.codecogs.com/svg.latex?\begin{array}{lcl}&space;A_1&space;&&space;=&space;&&space;V&space;\ln(t_1)&space;\\&space;A_2&space;&&space;=&space;&&space;V&space;\ln(t_2)&space;\\&space;B_1&space;&&space;=&space;&&space;\biggl[&space;b&plus;(\gamma-0.5)&space;V^2&space;\biggr]&space;t_1&space;\\&space;B_2&space;&&space;=&space;&&space;\biggl[&space;b&plus;(\gamma-0.5)&space;V^2&space;\biggr]&space;t_2&space;\end{array}" title="\begin{array}{lcl} A_1 & = & V \ln(t_1) \\ A_2 & = & V \ln(t_2) \\ B_1 & = & \biggl[ b+(\gamma-0.5) V^2 \biggr] t_1 \\ B_2 & = & \biggl[ b+(\gamma-0.5) V^2 \biggr] t_2 \end{array}" /></p>
+<p align="center"><img src="https://latex.codecogs.com/svg.latex?\begin{array}{lcl}&space;A_1&space;&&space;=&space;&&space;V&space;\sqrt{t_1}&space;\\&space;A_2&space;&&space;=&space;&&space;V&space;\sqrt{t_2}&space;\\&space;B_1&space;&&space;=&space;&&space;\biggl[&space;b&plus;(\gamma-0.5)&space;V^2&space;\biggr]&space;t_1&space;\\&space;B_2&space;&&space;=&space;&&space;\biggl[&space;b&plus;(\gamma-0.5)&space;V^2&space;\biggr]&space;t_2&space;\end{array}" title="\begin{array}{lcl} A_1 & = & V \sqrt{t_1} \\ A_2 & = & V \sqrt{t_2} \\ B_1 & = & \biggl[ b+(\gamma-0.5) V^2 \biggr] t_1 \\ B_2 & = & \biggl[ b+(\gamma-0.5) V^2 \biggr] t_2 \end{array}" /></p>
 
 More Intermediate calculations
 <p align="center"><img src="https://latex.codecogs.com/svg.latex?\begin{array}{lcl}&space;d_1&space;&&space;=&space;&&space;\frac{ln(\frac{F}{I_1})&space;&plus;&space;B_1}{A_1}&space;\\&space;d_2&space;&&space;=&space;&&space;\frac{ln(\frac{I_2^2}{F&space;I_1})&space;&plus;&space;B_1}{A_1}&space;\\&space;d_3&space;&&space;=&space;&&space;\frac{ln(\frac{F}{I_1})&space;-&space;B_1}{A_1}&space;\\&space;d_4&space;&&space;=&space;&&space;\frac{ln(\frac{I_2^2}{F&space;I_1})&space;-&space;B_1}{A_1}&space;\\&space;e_1&space;&&space;=&space;&&space;\frac{ln(\frac{F}{H})&space;&plus;&space;B_2}{A_2}&space;\\&space;e_2&space;&&space;=&space;&&space;\frac{ln(\frac{I_2^2}{F&space;H})&space;&plus;&space;B_2}{A_2}&space;\\&space;e_3&space;&&space;=&space;&&space;\frac{ln(\frac{I_1^2}{F&space;H})&space;&plus;&space;B_2}{A_2}&space;\\&space;e_4&space;&&space;=&space;&&space;\frac{ln(\frac{F&space;I_1^2}{H&space;I_2^2})&space;&plus;&space;B_2}{A_2}&space;\end{array}" title="\begin{array}{lcl} d_1 & = & \frac{ln(\frac{F}{I_1}) + B_1}{A_1} \\ d_2 & = & \frac{ln(\frac{I_2^2}{F I_1}) + B_1}{A_1} \\ d_3 & = & \frac{ln(\frac{F}{I_1}) - B_1}{A_1} \\ d_4 & = & \frac{ln(\frac{I_2^2}{F I_1}) - B_1}{A_1} \\ e_1 & = & \frac{ln(\frac{F}{H}) + B_2}{A_2} \\ e_2 & = & \frac{ln(\frac{I_2^2}{F H}) + B_2}{A_2} \\ e_3 & = & \frac{ln(\frac{I_1^2}{F H}) + B_2}{A_2} \\ e_4 & = & \frac{ln(\frac{F I_1^2}{H I_2^2}) + B_2}{A_2} \end{array}" /></p>
@@ -356,17 +387,18 @@ Even More Intermediate calculations
 
 _The calculation of Psi_.
 This is the actual calculation of the Psi function. In the function below, M() represents the cumulative bivariate normal distribution (described a couple of paragraphs below this section). The abbreviation M() is used instead of CBND() in this section to make the equation a bit more readable and to match the naming convention used in Haug's book "The Complete Guide to Option Pricing Formulas".
-<p align="center"><img src="https://latex.codecogs.com/svg.latex?\begin{array}{lcl}&space;\psi&space;&&space;=&space;&&space;e^{\lambda&space;t_2}&space;F^\gamma&space;M(-d_1,&space;-e_1,&space;\tau)&space;\\&space;&&space;-&space;&&space;\frac{I_2}{F}^\kappa&space;M(-d_2,&space;-e_2,&space;\tau)&space;\\&space;&&space;-&space;&&space;\frac{I_1}{F}^\kappa&space;M(-d_3,&space;-e_3,&space;-\tau)&space;\\&space;&&space;&plus;&space;&&space;\frac{I_1}{I_2}^\kappa&space;M(-d_4,&space;-e_4,&space;-\tau))&space;\end{array}" title="\begin{array}{lcl} \psi & = & e^{\lambda t_2} F^\gamma M(-d_1, -e_1, \tau) \\ & - & \frac{I_2}{F}^\kappa M(-d_2, -e_2, \tau) \\ & - & \frac{I_1}{F}^\kappa M(-d_3, -e_3, -\tau) \\ & + & \frac{I_1}{I_2}^\kappa M(-d_4, -e_4, -\tau)) \end{array}" /></p>
+<p align="center"><img src="https://latex.codecogs.com/svg.latex?\begin{array}{lcl}&space;\psi&space;&&space;=&space;&&space;e^{\lambda&space;t_2}&space;F^\gamma&space;\biggl[&space;M(-d_1,&space;-e_1,&space;\tau)&space;\\&space;&&space;-&space;&&space;\left(\frac{I_2}{F}\right)^\kappa&space;M(-d_2,&space;-e_2,&space;\tau)&space;\\&space;&&space;-&space;&&space;\left(\frac{I_1}{F}\right)^\kappa&space;M(-d_3,&space;-e_3,&space;-\tau)&space;\\&space;&&space;&plus;&space;&&space;\left(\frac{I_1}{I_2}\right)^\kappa&space;M(-d_4,&space;-e_4,&space;-\tau)&space;\biggr]&space;\end{array}" title="\begin{array}{lcl} \psi & = & e^{\lambda t_2} F^\gamma \biggl[ M(-d_1, -e_1, \tau) \\ & - & \left(\frac{I_2}{F}\right)^\kappa M(-d_2, -e_2, \tau) \\ & - & \left(\frac{I_1}{F}\right)^\kappa M(-d_3, -e_3, -\tau) \\ & + & \left(\frac{I_1}{I_2}\right)^\kappa M(-d_4, -e_4, -\tau) \biggr] \end{array}" /></p>
 
 #### Phi
-Phi is an intermediate calculation used by both the Bjerksun Stensland 1993 and 2002 approximations. Many of the parameters are the same as the GBS model.
-<p align="center"><img src="https://latex.codecogs.com/svg.latex?\phi(FS,&space;T,&space;\gamma,&space;h,&space;I,&space;r,&space;b,&space;V)" title="\phi(FS, T, \gamma, h, I, r, b, V)" /></p>
+Phi is an intermediate calculation used by both the Bjerksund Stensland 1993 and 2002 approximations. Many of the parameters are the same as the GBS model.
+<p align="center"><img src="https://latex.codecogs.com/svg.latex?\phi(F,&space;T,&space;\gamma,&space;h,&space;I,&space;r,&space;b,&space;V)" title="\phi(F, T, \gamma, h, I, r, b, V)" /></p>
 
 ```
     FS = Forward or spot price (abbreviated FS in code, F in formulas below).
     T = time to expiration.
-    I =  trigger price (as calculated in either BS1993 or BS2002 formulas
-    gamma = modifier to T, calculated in BS1993 or BS2002 formula
+    gamma = exponent of the price: 0, 1 or beta
+    h = price that is compared to F, either the strike or a trigger price
+    I = trigger price (as calculated in either the BS1993 or BS2002 formulas)
     r = risk free rate.
     b = cost of carry.
     V = volatility.
@@ -375,13 +407,13 @@ Phi is an intermediate calculation used by both the Bjerksun Stensland 1993 and 
 Internally, the `Phi()` function is implemented as follows:
 <p align="center"><img src="https://latex.codecogs.com/svg.latex?d_1&space;=&space;-\frac{ln(\frac{F}{h})&space;&plus;&space;\biggl[b&plus;(\gamma-0.5)&space;V^2&space;\biggr]&space;T}{V&space;\sqrt{T}}" title="d_1 = -\frac{ln(\frac{F}{h}) + \biggl[b+(\gamma-0.5) V^2 \biggr] T}{V \sqrt{T}}" /></p>
 
-<p align="center"><img src="https://latex.codecogs.com/svg.latex?d_2&space;=&space;d_1&space;-&space;2&space;\frac{ln(I/F)}{V&space;\sqrt(T)}" title="d_2 = d_1 - 2 \frac{ln(I/F)}{V \sqrt(T)}" /></p>
+<p align="center"><img src="https://latex.codecogs.com/svg.latex?d_2&space;=&space;d_1&space;-&space;2&space;\frac{ln(I/F)}{V&space;\sqrt{T}}" title="d_2 = d_1 - 2 \frac{ln(I/F)}{V \sqrt{T}}" /></p>
 
 <p align="center"><img src="https://latex.codecogs.com/svg.latex?\lambda&space;=&space;-r&plus;\gamma&space;b&plus;0.5&space;\gamma&space;(\gamma-1)&space;V^2" title="\lambda = -r+\gamma b+0.5 \gamma (\gamma-1) V^2" /></p>
 
 <p align="center"><img src="https://latex.codecogs.com/svg.latex?\kappa&space;=&space;\frac{2b}{V^2}&plus;(2\gamma-1)" title="\kappa = \frac{2b}{V^2}+(2\gamma-1)" /></p>
 
-<p align="center"><img src="https://latex.codecogs.com/svg.latex?\phi&space;=&space;e^{\lambda&space;T}&space;F^{\gamma}&space;\biggl[&space;N(d_1)-\frac{I}{F}^{\kappa}&space;N(d_2)&space;\biggr]" title="\phi = e^{\lambda T} F^{\gamma} \biggl[ N(d_1)-\frac{I}{F}^{\kappa} N(d_2) \biggr]" /></p>
+<p align="center"><img src="https://latex.codecogs.com/svg.latex?\phi&space;=&space;e^{\lambda&space;T}&space;F^{\gamma}&space;\biggl[&space;N(d_1)-\left(\frac{I}{F}\right)^{\kappa}&space;N(d_2)&space;\biggr]" title="\phi = e^{\lambda T} F^{\gamma} \biggl[ N(d_1)-\left(\frac{I}{F}\right)^{\kappa} N(d_2) \biggr]" /></p>
 
 ##### Normal Cumulative Density Function (N)
 This is the normal cumulative density function. It can be found described in a variety of statistical textbooks and/or Wikipedia. It is part of SciPy and imported using the `from scipy.special import ndtr` command.
@@ -414,7 +446,7 @@ These functions have been tested for accuracy within an allowable range of input
 
 The following limitations are also in effect:
 
-1. The Asian Option approximation shouldn't be used for Asian options that are into the Asian option calculation period.
+1. The Asian Option approximation shouldn't be used for Asian options that are into the Asian option calculation period. It overstates the value at high volatility, see [Accuracy](#accuracy).
 2. The American and American76 approximations break down when `r` < -20%. The limits are set wider in this example for testing purposes, but production code should probably limit interest rates to values between -20% and 100%. In practice, negative interest rates should be extremely rare.
 3. No Greeks are produced for spread options. `kirks_76()` returns NaN for them.
 4. These models assume a constant volatility term structure. This has no effect on European options. However, options that are likely to be exercise early (certain American options) and Asian options may be more affected.
@@ -431,7 +463,7 @@ Pricing Formulas
 1. `black_scholes(option_type, fs, x, t, r, v)`
 2. `merton(option_type, fs, x, t, r, q, v)`
 3. `black_76(option_type, fs, x, t, r, v)`
-4. `garman_kohlhagen(option_type, fs, x, t, b, r, rf, v)`
+4. `garman_kohlhagen(option_type, fs, x, t, r, rf, v)`
 5. `asian_76(option_type, fs, x, t, t_a, r, v)`
 6. `kirks_76(option_type, f1, f2, x, t, r, v1, v2, corr)`
 7. `american(option_type, fs, x, t, r, q, v)`
@@ -472,11 +504,36 @@ All of the option pricing functions return an array. The first element of the ar
 | [0]        | **Value**                                                                                                         |
 | [1]        | **Delta**  Sensitivity of Value to changes in price                                                               |
 | [2]        | **Gamma** Sensitivity of Delta to changes in price                                                                |
-| [3]        | **Theta** Sensitivity of Value to changes in time to expiration (annualized). To get a daily Theta, divide by 365 |
+| [3]        | **Theta** Change of Value as time passes (annualized). To get a daily Theta, divide by 365 |
 | [4]        | **Vega** Sensitivity of Value to changes in Volatility                                                            |
-| [5]        | **Rho** Sensitivity of Value to changes in risk-free rates.                                                       |
+| [5]        | **Rho** Sensitivity of Value to changes in risk-free rates. The dividend yield or foreign rate stays the same |
 
 The implied volatility functions return a single value (the implied volatility).
 
 #### Acceptable Range for inputs
 All of the inputs are bounded. While many of these functions will work with inputs outside of these bounds, they haven't been tested and are generally believed to be uncommon. The pricer will return an exception to the caller if an out-of-bounds input is used. If that was a valid input, the code below will need to be modified to allow wider inputs and the testing section updated to test that the models work under the widened inputs.
+
+## Bibliography
+
+**European options**
+* Black, F. and Scholes, M. (1973). "The Pricing of Options and Corporate Liabilities". *Journal of Political Economy*, 81(3), 637-654. Used in `black_scholes()`.
+* Merton, R. C. (1973). "Theory of Rational Option Pricing". *Bell Journal of Economics and Management Science*, 4(1), 141-183. Used in `merton()`.
+* Black, F. (1976). "The Pricing of Commodity Contracts". *Journal of Financial Economics*, 3, 167-179. Used in `black_76()`.
+* Garman, M. B. and Kohlhagen, S. W. (1983). "Foreign Currency Option Values". *Journal of International Money and Finance*, 2, 231-237. Used in `garman_kohlhagen()`.
+
+**Asian and spread options**
+* Turnbull, S. M. and Wakeman, L. M. (1991). "A Quick Algorithm for Pricing European Average Options". *Journal of Financial and Quantitative Analysis*, 26(3), 377-389. `asian_76()` uses a simpler variant that matches only the mean and variance of the average price.
+* Kirk, E. (1995). "Correlation in the Energy Markets". In *Managing Energy Price Risk*, Risk Publications, 71-78. Used in `kirks_76()`.
+
+**American options**
+* Bjerksund, P. and Stensland, G. (1993). "Closed-Form Approximation of American Options". *Scandinavian Journal of Management*, 9, S87-S99.
+* Bjerksund, P. and Stensland, G. (2002). ["Closed Form Valuation of American Options"](https://www.researchgate.net/publication/228801918). Working paper, NHH. Used in `american()` and `american_76()`.
+* Owen, D. B. (1956). ["Tables for Computing Bivariate Normal Probabilities"](https://doi.org/10.1214/aoms/1177728074). *Annals of Mathematical Statistics*, 27(4), 1075-1090. Used for the cumulative bivariate normal distribution.
+
+**Implied volatility**
+* Brenner, M. and Subrahmanyam, M. G. (1988). "A Simple Formula to Compute the Implied Standard Deviation". *Financial Analysts Journal*, 44, 80-83. Used to start the search for options at the money.
+* Feinstein, S. (1988). "A Source of Unbiased Implied Volatility Forecasts". Working Paper 88-9, Federal Reserve Bank of Atlanta. Derives the same formula independently.
+
+**Books**
+* Haug, E. G. (2007). *The Complete Guide to Option Pricing Formulas*, 2nd edition. McGraw-Hill. Source of the parameter order.
+* Edwards, D. W. *Energy Trading and Investing*, *Risk Management in Trading* and *Energy Investing Demystified*. Describe some of the models in this library.
