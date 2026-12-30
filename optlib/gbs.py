@@ -751,8 +751,8 @@ def asian_76(option_type, fs, x, t, t_a, r, v):
         value (float): Price of the option.
         delta (float): First derivative of value with respect to price of underlying.
         gamma (float): Second derivative of value w.r.t price of underlying.
-        theta (float): Change of value as time passes, per year (minus the derivative w.r.t. t).
-        vega (float): First derivative of value w.r.t. implied volatility.
+        theta (float): Theta of a Black 76 option with the averaged volatility.
+        vega (float): Derivative of value w.r.t. the averaged volatility, not w.r.t. v.
         rho (float): First derivative of value w.r.t. risk free rates.
     """
     # Approximation to value Asian options on commodities
