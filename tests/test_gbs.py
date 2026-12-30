@@ -4,6 +4,8 @@ import unittest
 
 import numpy as np
 
+from optlib import gbs
+
 from optlib.gbs import (
     _psi,
     _phi,
@@ -65,10 +67,10 @@ class TestGBS(unittest.TestCase):
 
         # ---------------------------
         # unit tests for _psi()
-        # _psi(FS, t2, gamma, H, I2, I1, t1, r, b, V):
+        # _psi(FS, t2, gamma, H, I2, I1, t1 / t2, r, b, V):
         logging.info("Testing _psi (American Option Intermediate Calculation)")
-        assert_close(_psi(fs=120, t2=3, gamma=1, h=375, i2=375, i1=300, t1=1, r=.05, b=0.03, v=0.1), 112.87159814023171)
-        assert_close(_psi(fs=125, t2=2, gamma=1, h=100, i2=100, i1=75, t1=1, r=.05, b=0.03, v=0.1), 1.7805459905819128)
+        assert_close(_psi(fs=120, t2=3, gamma=1, h=375, i2=375, i1=300, first_period=1/3, r=.05, b=0.03, v=0.1), 112.87159814023171)
+        assert_close(_psi(fs=125, t2=2, gamma=1, h=100, i2=100, i1=75, first_period=1/2, r=.05, b=0.03, v=0.1), 1.7805459905819128)
 
         # ---------------------------
         # unit tests for _phi()
@@ -86,33 +88,36 @@ class TestGBS(unittest.TestCase):
         assert_close(_cbnd(0, 0, -0.5), 0.16666666666666669)
         assert_close(_cbnd(-0.5, 0, 0), 0.15426876936299347)
         assert_close(_cbnd(0, -0.5, 0), 0.15426876936299347)
-        assert_close(_cbnd(0, -0.99999999, -0.99999999), 0.0)
-        assert_close(_cbnd(0.000001, -0.99999999, -0.99999999), 0.0)
 
         assert_close(_cbnd(0, 0, 0.5), 0.3333333333333333)
         assert_close(_cbnd(0.5, 0, 0), 0.3457312306370065)
         assert_close(_cbnd(0, 0.5, 0), 0.3457312306370065)
-        assert_close(_cbnd(0, 0.99999999, 0.99999999), 0.5)
-        assert_close(_cbnd(0.000001, 0.99999999, 0.99999999), 0.5000003989422803)
+
+        # The model only uses this correlation, or its opposite. It multiplies very small probabilities by very large
+        # numbers, so they have to be precise compared to their size. Reference values have 40 digits
+        rho = math.sqrt((math.sqrt(5) - 1) / 2)
+        for a, b, sign, expected in ((0.3, -0.4, 1, 0.32492767680228905), (0.3, -0.4, -1, 0.081831428987153675),
+                                     (-3, -2, 1, 0.0010983227232666575), (-9, -8, 1, 1.0078221266281005e-20)):
+            assert_close(_cbnd(a, b, sign * rho) / expected, 1, prec=1e-12)
 
     def test_american_options_testing(self):
 
         logging.info("Testing _Bjerksund_Stensland_2002()")
         # _american_option(option_type, fs, x, t, r, b, v)
-        assert_close(_bjerksund_stensland_2002(fs=90, x=100, t=0.5, r=0.1, b=0, v=0.15)[0], 0.8099, prec=.001)
-        assert_close(_bjerksund_stensland_2002(fs=100, x=100, t=0.5, r=0.1, b=0, v=0.25)[0], 6.7661, prec=.001)
-        assert_close(_bjerksund_stensland_2002(fs=110, x=100, t=0.5, r=0.1, b=0, v=0.35)[0], 15.5137, prec=.001)
+        assert_close(_bjerksund_stensland_2002(fs=90, x=100, t=0.5, r=0.1, b=0, v=0.15), 0.8099, prec=.001)
+        assert_close(_bjerksund_stensland_2002(fs=100, x=100, t=0.5, r=0.1, b=0, v=0.25), 6.7661, prec=.001)
+        assert_close(_bjerksund_stensland_2002(fs=110, x=100, t=0.5, r=0.1, b=0, v=0.35), 15.5137, prec=.001)
 
-        assert_close(_bjerksund_stensland_2002(fs=100, x=90, t=0.5, r=.1, b=0, v=0.15)[0], 10.5400, prec=.001)
-        assert_close(_bjerksund_stensland_2002(fs=100, x=100, t=0.5, r=.1, b=0, v=0.25)[0], 6.7661, prec=.001)
-        assert_close(_bjerksund_stensland_2002(fs=100, x=110, t=0.5, r=.1, b=0, v=0.35)[0], 5.8374, prec=.001)
+        assert_close(_bjerksund_stensland_2002(fs=100, x=90, t=0.5, r=.1, b=0, v=0.15), 10.5400, prec=.001)
+        assert_close(_bjerksund_stensland_2002(fs=100, x=100, t=0.5, r=.1, b=0, v=0.25), 6.7661, prec=.001)
+        assert_close(_bjerksund_stensland_2002(fs=100, x=110, t=0.5, r=.1, b=0, v=0.35), 5.8374, prec=.001)
 
         logging.info("Testing _Bjerksund_Stensland_1993()")
         # Prices for 1993 model slightly different than those presented in Haug"s Complete Guide to Option Pricing Formulas
         # Possibly due to those results being based on older CBND calculation?
-        assert_close(_bjerksund_stensland_1993(fs=90, x=100, t=0.5, r=0.1, b=0, v=0.15)[0], 0.8089, prec=.001)
-        assert_close(_bjerksund_stensland_1993(fs=100, x=100, t=0.5, r=0.1, b=0, v=0.25)[0], 6.757, prec=.001)
-        assert_close(_bjerksund_stensland_1993(fs=110, x=100, t=0.5, r=0.1, b=0, v=0.35)[0], 15.4998, prec=.001)
+        assert_close(_bjerksund_stensland_1993(fs=90, x=100, t=0.5, r=0.1, b=0, v=0.15), 0.8089, prec=.001)
+        assert_close(_bjerksund_stensland_1993(fs=100, x=100, t=0.5, r=0.1, b=0, v=0.25), 6.757, prec=.001)
+        assert_close(_bjerksund_stensland_1993(fs=110, x=100, t=0.5, r=0.1, b=0, v=0.35), 15.4998, prec=.001)
 
         logging.info("Testing _american_option()")
         assert_close(_american_option("p", fs=90, x=100, t=0.5, r=0.1, b=0, v=0.15)[0], 10.5400, prec=.001)
@@ -246,13 +251,13 @@ class TestGBS(unittest.TestCase):
     def test_implied_volatility(self):
 
         logging.info("Testing at-the-money approximation")
-        assert_close(_approx_implied_vol(option_type="c", fs=100, x=100, t=1, r=.05, b=0, cp=5),0.131757)
-        assert_close(_approx_implied_vol(option_type="c", fs=59, x=60, t=0.25, r=.067, b=0.067, cp=2.82),0.239753)
+        assert_close(_approx_implied_vol(sign=1, fs=100, x=100, t=1, r=.05, b=0, cp=5),0.131757)
+        assert_close(_approx_implied_vol(sign=1, fs=59, x=60, t=0.25, r=.067, b=0.067, cp=2.82),0.239753)
 
         # Away from the money, it is less precise
         for option_type, x in (("c", 90), ("p", 90), ("c", 110), ("p", 110)):
             price = black_scholes(option_type, 100, x, 1, 0.05, 0.2)[0]
-            assert_close(_approx_implied_vol(option_type, 100, x, 1, 0.05, 0.05, price), 0.2, prec=0.01)
+            assert_close(_approx_implied_vol(1 if option_type == "c" else -1, 100, x, 1, 0.05, 0.05, price), 0.2, prec=0.01)
 
         logging.info("Testing GBS Implied Vol")
         assert_close(_gbs_implied_vol("c", 92.45, 107.5, 0.0876712328767123, 0.00192960198828152, 0, 0.162619795863781),0.3)
@@ -397,6 +402,17 @@ class TestGBS(unittest.TestCase):
             assert_close(result[0], expected, prec=0.01)
             self.assertTrue(all(math.isfinite(greek) for greek in result))
 
+    def test_american_greeks_at_low_volatility(self):
+        # Rounding errors made the Greeks of these contracts wrong. Reference values were calculated with 60 digits
+        for args, value, delta in (((63.9734, 126.4209, 4.0704, 0.0247, 0.0957, 0.0624), 70.99508985, -0.677386),
+                                   ((62.142, 120.8073, 4.8756, 0.0209, 0.0928, 0.0743), 69.57724153, -0.636093),
+                                   ((59.4883, 146.1667, 2.3101, 0.0279, 0.0817, 0.028), 87.78866392, -0.830077),
+                                   ((64.6538, 143.3627, 1.8394, 0.0224, 0.0504, 0.0063), 78.72233379, -0.972838)):
+            result = american("p", *args)
+            assert_close(result[0], value, prec=1e-7)
+            assert_close(result[1], delta, prec=2e-6)
+            self.assertTrue(-0.001 < result[2] < 0.1)
+
     def test_asian_volatility(self):
         # For a low volatility, averaging over the whole life divides it by sqrt(3)
         for v in (0.005, 0.01, 0.02):
@@ -523,6 +539,138 @@ class TestGBS(unittest.TestCase):
                     if (option_type, x, v) == ("p", 120, 0.1):
                         continue  # exercised immediately, so worth 20 at any low volatility
                     assert_close(amer_implied_vol(*args, cp=american(*args, v=v)[0]), v, prec=0.001)
+
+
+
+class TestArrays(unittest.TestCase):
+
+    @staticmethod
+    def contracts(size):
+        random = np.random.default_rng(1)
+        return {"option_type": random.choice(["c", "p"], size), "fs": random.uniform(80, 120, size),
+                "x": random.uniform(80, 120, size), "t": random.uniform(0.05, 2, size),
+                "r": random.uniform(-0.01, 0.08, size), "q": random.uniform(0, 0.06, size),
+                "v": random.uniform(0.01, 0.8, size)}
+
+    def calls(self, size):
+        """Every public function, with one argument per row"""
+        random = np.random.default_rng(2)
+        data = self.contracts(size)
+        option_type, fs, x, t, r, q, v = data.values()
+        spread = (option_type, fs, random.uniform(50, 90, size), random.uniform(-5, 30, size), t, r, v + 0.1,
+                  random.uniform(0.1, 0.6, size), random.uniform(-0.5, 0.9, size))
+        calls = [(gbs.black_scholes, (option_type, fs, x, t, r, v)),
+                 (gbs.merton, (option_type, fs, x, t, r, q, v)),
+                 (gbs.black_76, (option_type, fs, x, t, r, v)),
+                 (gbs.garman_kohlhagen, (option_type, fs, x, t, r, q, v)),
+                 (gbs.asian_76, (option_type, fs, x, t, t * random.uniform(0, 1, size), r, v)),
+                 (gbs.kirks_76, spread),
+                 (gbs.kirks_76_greeks, spread),
+                 (gbs.american, (option_type, fs, x, t, r, q, v)),
+                 (gbs.american_76, (option_type, fs, x, t, r, v))]
+        v = np.maximum(v, 0.2)
+        return calls + [
+            (gbs.euro_implied_vol, (option_type, fs, x, t, r, q, gbs.merton(option_type, fs, x, t, r, q, v)[0])),
+            (gbs.euro_implied_vol_76, (option_type, fs, x, t, r, gbs.black_76(option_type, fs, x, t, r, v)[0])),
+            (gbs.amer_implied_vol, (option_type, fs, x, t, r, q, gbs.american(option_type, fs, x, t, r, q, v)[0])),
+            (gbs.amer_implied_vol_76, (option_type, fs, x, t, r, gbs.american_76(option_type, fs, x, t, r, v)[0]))]
+
+    def test_rows_are_the_same_as_single_options(self):
+        for model, args in self.calls(40):
+            with self.subTest(model.__name__):
+                try:
+                    result = model(*args)
+                except GBS_CalculationError:
+                    self.fail("arrays do not raise exceptions")
+                for i, row in enumerate(zip(*(column.tolist() for column in args))):
+                    try:
+                        single = model(*row)
+                    except GBS_CalculationError:
+                        single = math.nan
+                    self.assertIsInstance(np.atleast_1d(single)[0], float)
+                    np.testing.assert_allclose(np.transpose(result)[i], single, rtol=1e-9, atol=1e-9)
+
+    def test_shapes(self):
+        # One number per row and per column gives a table
+        strikes = np.array([90, 100, 110])
+        volatilities = np.array([[0.2], [0.4]])
+        for model in (merton, american):
+            result = model("p", 100, strikes, 1, 0.05, 0.02, volatilities)
+            self.assertEqual([output.shape for output in result], [(2, 3)] * 6)
+            assert_close(result[1][1, 2], model("p", 100, 110, 1, 0.05, 0.02, 0.4)[1])
+        self.assertEqual(amer_implied_vol("c", 100, strikes, 1, 0.05, 0.02, [[15], [20]]).shape, (2, 3))
+
+        # Lists, one row, and no rows at all
+        self.assertEqual(black_76(["c", "p"], 100, 100, 1, [0.05, 0.04], 0.2)[0].shape, (2,))
+        self.assertEqual(american(["c"], 100, 100, 1, 0.05, 0, 0.2)[0].shape, (1,))
+        self.assertEqual(kirks_76_greeks([], 100, 90, 5, 1, 0.05, 0.2, 0.2, 0.5).delta_f1.shape, (0,))
+
+        # Numbers only
+        self.assertIsInstance(american("c", 100, 100, 1, 0.05, 0, 0.2)[0], float)
+        self.assertIsInstance(euro_implied_vol("c", 100, 100, 1, 0.05, 0, 10), float)
+
+    def test_inputs_do_not_change(self):
+        for model, args in self.calls(20):
+            copies = [column.copy() for column in args]
+            model(*args)
+            for column, copy in zip(args, copies):
+                np.testing.assert_array_equal(column, copy)
+
+    def test_chunks_and_threads(self):
+        # The result does not depend on how the rows are divided. An invalid row in each part has to stay in its place
+        calls = self.calls(1000)
+        for model, args in calls:
+            args[1][[0, 333, 999]] = -1
+        settings = gbs.MAX_THREADS, gbs._CHUNK, gbs._THREAD_CHUNK
+        try:
+            for model, args in calls:
+                with self.subTest(model.__name__), self.assertLogs("optlib", "WARNING"):
+                    gbs.MAX_THREADS, gbs._CHUNK, gbs._THREAD_CHUNK = 1, 10 ** 6, 10 ** 6
+                    expected = np.array(model(*args))
+                    self.assertTrue(np.isnan(expected[..., [0, 333, 999]]).all())
+                    for gbs.MAX_THREADS, gbs._CHUNK, gbs._THREAD_CHUNK in ((1, 70, 10 ** 6), (4, 70, 150)):
+                        np.testing.assert_allclose(model(*args), expected, rtol=1e-9, atol=1e-9)
+        finally:
+            gbs.MAX_THREADS, gbs._CHUNK, gbs._THREAD_CHUNK = settings
+
+    def test_failed_rows(self):
+        types = ["c", "p", "x", "p", "c", "c"]
+        strikes = [90, 100, 110, float("nan"), 100, 95]
+        volatilities = [0.2, 5, 0.2, 0.2, 7, 0.3]
+
+        with self.assertLogs("optlib", "WARNING") as logs:
+            result = american(types, 100, strikes, 1, 0.05, 0, volatilities)
+        self.assertEqual(np.isnan(result).all(axis=0).tolist(), [False, True, True, True, True, False])
+        assert_close(result[0][5], american("c", 100, 95, 1, 0.05, 0, 0.3)[0])
+        self.assertEqual([record.getMessage() for record in logs.records], [
+            "american: 4 of 6 rows failed, their results are NaN: 2 with an invalid Implied Volatility (V), "
+            "1 with an invalid option_type, 1 with NaN for Strike Price (X)"])
+
+        with self.assertLogs("optlib", "DEBUG") as logs:
+            american(types, 100, strikes, 1, 0.05, 0, volatilities)
+        details = [record.getMessage() for record in logs.records if record.levelname == "DEBUG"]
+        self.assertEqual(len(details), 4)
+        self.assertEqual(details[0], "american: row 1: Invalid Input Implied Volatility (V) = 5.0. "
+                                     "Acceptable range for inputs is 0.005 to 2")
+
+    def test_failed_implied_volatility(self):
+        prices = np.array([[12.0, 0.0], [float("nan"), 150.0]])
+        for implied_vol in (euro_implied_vol, amer_implied_vol):
+            with self.assertLogs("optlib", "DEBUG") as logs:
+                result = implied_vol("c", 100, 100, 1, 0.05, 0, prices)
+            self.assertEqual(np.isnan(result).tolist(), [[False, True], [True, True]])
+            messages = [record.getMessage() for record in logs.records]
+            self.assertIn("3 of 4 rows failed, their results are NaN: 2 with a price that no volatility explains, "
+                          "1 with NaN for the option price", messages[0])
+            self.assertIn("row (0, 1): No implied volatility for an option price of 0.0", messages[1])
+
+    def test_valid_rows_do_not_log(self):
+        logger = logging.getLogger("optlib.gbs")
+        with self.assertLogs(logger, "DEBUG") as logs:
+            logger.warning("assertLogs needs a message")
+            for model, args in self.calls(10)[:9]:
+                model(*args)
+        self.assertEqual(len(logs.records), 1)
 
 
 if __name__ == "__main__":
