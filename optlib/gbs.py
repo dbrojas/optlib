@@ -12,8 +12,7 @@ from __future__ import division
 
 # import necessary libaries
 import math
-import numpy as np
-from scipy.stats import mvn, norm
+from scipy.special import ndtr, owens_t
 
 import logging
 
@@ -87,6 +86,12 @@ class GBS_CalculationError(Exception):
 # These functions implement the generalized Black Scholes (GBS) formula for European options. The main function is _gbs().
 
 # ------------------------------
+# Density of the standard normal distribution
+def _norm_pdf(x):
+    return math.exp(-0.5 * x * x) / math.sqrt(2 * math.pi)
+
+
+# ------------------------------
 # This function verifies that the Call/Put indicator is correctly entered
 def _test_option_type(option_type):
     if (option_type != "c") and (option_type != "p"):
@@ -157,23 +162,23 @@ def _gbs(option_type, fs, x, t, r, b, v):
     if option_type == "c":
         # it's a call
         logger.debug("     Call Option")
-        value = fs * math.exp((b - r) * t) * norm.cdf(d1) - x * math.exp(-r * t) * norm.cdf(d2)
-        delta = math.exp((b - r) * t) * norm.cdf(d1)
-        gamma = math.exp((b - r) * t) * norm.pdf(d1) / (fs * v * t__sqrt)
-        theta = -(fs * v * math.exp((b - r) * t) * norm.pdf(d1)) / (2 * t__sqrt) - (b - r) * fs * math.exp(
-            (b - r) * t) * norm.cdf(d1) - r * x * math.exp(-r * t) * norm.cdf(d2)
-        vega = math.exp((b - r) * t) * fs * t__sqrt * norm.pdf(d1)
-        rho = x * t * math.exp(-r * t) * norm.cdf(d2)
+        value = fs * math.exp((b - r) * t) * ndtr(d1) - x * math.exp(-r * t) * ndtr(d2)
+        delta = math.exp((b - r) * t) * ndtr(d1)
+        gamma = math.exp((b - r) * t) * _norm_pdf(d1) / (fs * v * t__sqrt)
+        theta = -(fs * v * math.exp((b - r) * t) * _norm_pdf(d1)) / (2 * t__sqrt) - (b - r) * fs * math.exp(
+            (b - r) * t) * ndtr(d1) - r * x * math.exp(-r * t) * ndtr(d2)
+        vega = math.exp((b - r) * t) * fs * t__sqrt * _norm_pdf(d1)
+        rho = x * t * math.exp(-r * t) * ndtr(d2)
     else:
         # it's a put
         logger.debug("     Put Option")
-        value = x * math.exp(-r * t) * norm.cdf(-d2) - (fs * math.exp((b - r) * t) * norm.cdf(-d1))
-        delta = -math.exp((b - r) * t) * norm.cdf(-d1)
-        gamma = math.exp((b - r) * t) * norm.pdf(d1) / (fs * v * t__sqrt)
-        theta = -(fs * v * math.exp((b - r) * t) * norm.pdf(d1)) / (2 * t__sqrt) + (b - r) * fs * math.exp(
-            (b - r) * t) * norm.cdf(-d1) + r * x * math.exp(-r * t) * norm.cdf(-d2)
-        vega = math.exp((b - r) * t) * fs * t__sqrt * norm.pdf(d1)
-        rho = -x * t * math.exp(-r * t) * norm.cdf(-d2)
+        value = x * math.exp(-r * t) * ndtr(-d2) - (fs * math.exp((b - r) * t) * ndtr(-d1))
+        delta = -math.exp((b - r) * t) * ndtr(-d1)
+        gamma = math.exp((b - r) * t) * _norm_pdf(d1) / (fs * v * t__sqrt)
+        theta = -(fs * v * math.exp((b - r) * t) * _norm_pdf(d1)) / (2 * t__sqrt) + (b - r) * fs * math.exp(
+            (b - r) * t) * ndtr(-d1) + r * x * math.exp(-r * t) * ndtr(-d2)
+        vega = math.exp((b - r) * t) * fs * t__sqrt * _norm_pdf(d1)
+        rho = -x * t * math.exp(-r * t) * ndtr(-d2)
 
     logger.debug("     d1= {0}\n     d2 = {1}".format(d1, d2))
     logger.debug("     delta = {0}\n     gamma = {1}\n     theta = {2}\n     vega = {3}\n     rho={4}".format(delta, gamma,
@@ -413,7 +418,7 @@ def _phi(fs, t, gamma, h, i, r, b, v):
     lambda1 = (-r + gamma * b + 0.5 * gamma * (gamma - 1) * (v ** 2))
     kappa = (2 * b) / (v ** 2) + (2 * gamma - 1)
 
-    phi = math.exp(lambda1 * t) * (fs ** gamma) * (norm.cdf(d1) - ((i / fs) ** kappa) * norm.cdf(d2))
+    phi = math.exp(lambda1 * t) * (fs ** gamma) * (ndtr(d1) - ((i / fs) ** kappa) * ndtr(d2))
 
     logger.debug("-----")
     logger.debug("Debug info for: _phi()")
@@ -428,15 +433,24 @@ def _phi(fs, t, gamma, h, i, r, b, v):
 # -----------
 # Cumulative Bivariate Normal Distribution
 # Primarily called by Psi() function, part of the _Bjerksund_Stensland_2002 model
+#
+# Owen (1956) reduces the bivariate distribution to the T function that SciPy provides:
+#     P(A < a, B < b) = (N(a) + N(b)) / 2 - T(a, (b - rho * a) / (a * s)) - T(b, (a - rho * b) / (b * s)) - d
+# with s = sqrt(1 - rho^2) and d = 1/2 if a and b have opposite signs, otherwise 0. Requires -1 < rho < 1.
 def _cbnd(a, b, rho):
-    # This distribution uses the Genz multi-variate normal distribution
-    # code found as part of the standard SciPy distribution
-    lower = np.array([0, 0])
-    upper = np.array([a, b])
-    infin = np.array([0, 0])
-    correl = rho
-    error, value, inform = mvn.mvndst(lower, upper, infin, correl)
-    return value
+    if a == 0 and b == 0:
+        return 0.25 + math.asin(rho) / (2 * math.pi)
+
+    s = math.sqrt((1 - rho) * (1 + rho))
+
+    def t(h, k):
+        # T(h, +/-infinity) in the limit h -> 0
+        if h == 0:
+            return math.copysign(0.25, k)
+        return owens_t(h, (k - rho * h) / (h * s))
+
+    same_sign = a * b > 0 or (a * b == 0 and a + b >= 0)
+    return 0.5 * (ndtr(a) + ndtr(b)) - t(a, b) - t(b, a) - (0 if same_sign else 0.5)
 
 
 # ### Implementation: Implied Vol

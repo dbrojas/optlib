@@ -1,0 +1,23 @@
+name: tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {python: "3.8", scipy: "scipy==1.5.4"}   # oldest supported
+          - {python: "3.13", scipy: "scipy"}         # latest release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install "${{ matrix.scipy }}" .
+      - run: python -m unittest discover -s tests

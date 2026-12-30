@@ -7,6 +7,7 @@ setup(
     url="http://github.com/bartolomed/optlib",
     author="Davis Edwards & Daniel Rojas",
     packages=["optlib"],
-    install_requires=["numpy", "scipy", "pandas", "requests"],
+    python_requires=">=3.8",
+    install_requires=["scipy>=1.5", "pandas", "requests"],
     zip_safe=False
 )
