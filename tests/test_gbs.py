@@ -4,32 +4,32 @@ import unittest
 
 import numpy as np
 
+import optlib
 from optlib import gbs
-
 from optlib.gbs import (
-    _psi,
-    _phi,
-    _cbnd,
+    GBS_CalculationError,
+    GBS_InputError,
+    _american_implied_vol,
+    _american_option,
+    _approx_implied_vol,
     _bjerksund_stensland_1993,
     _bjerksund_stensland_2002,
-    _american_option,
+    _cbnd,
     _gbs,
-    _approx_implied_vol,
     _gbs_implied_vol,
-    _american_implied_vol,
-    merton,
-    black_76,
-    garman_kohlhagen,
-    black_scholes,
-    kirks_76,
-    kirks_76_greeks,
-    asian_76,
+    _phi,
+    _psi,
+    amer_implied_vol,
     american,
     american_76,
+    asian_76,
+    black_76,
+    black_scholes,
     euro_implied_vol,
-    amer_implied_vol,
-    GBS_CalculationError,
-    GBS_InputError
+    garman_kohlhagen,
+    kirks_76,
+    kirks_76_greeks,
+    merton,
 )
 
 logging.basicConfig(
@@ -377,11 +377,17 @@ class TestGBS(unittest.TestCase):
 
     def test_rho_of_options_on_futures(self):
         h = 0.0001
+
+        def black(option_type, r):
+            return black_76(option_type, 105, 100, 0.75, r, 0.25)
+
+        def asian(option_type, r):
+            return asian_76(option_type, 105, 100, 0.75, 0.25, r, 0.25)
+
         for option_type in "cp":
-            for price in (lambda r: black_76(option_type, 105, 100, 0.75, r, 0.25),
-                          lambda r: asian_76(option_type, 105, 100, 0.75, 0.25, r, 0.25)):
-                difference = (price(0.05 + h)[0] - price(0.05 - h)[0]) / (2 * h)
-                assert_close(price(0.05)[5], difference, prec=0.0001)
+            for price in (black, asian):
+                difference = (price(option_type, 0.05 + h)[0] - price(option_type, 0.05 - h)[0]) / (2 * h)
+                assert_close(price(option_type, 0.05)[5], difference, prec=0.0001)
 
     def test_american_low_volatility(self):
         # These overflowed. With almost no volatility the payoff is known, so the value is
@@ -542,6 +548,17 @@ class TestGBS(unittest.TestCase):
 
 
 
+class TestPackage(unittest.TestCase):
+
+    def test_public_names(self):
+        # Every function without a leading underscore can be imported from optlib
+        functions = {name for name, value in vars(gbs).items()
+                     if getattr(value, "__module__", None) == "optlib.gbs" and not name.startswith("_")}
+        self.assertEqual(functions, set(optlib.__all__))
+        for name in optlib.__all__:
+            self.assertIs(getattr(optlib, name), getattr(gbs, name))
+
+
 class TestArrays(unittest.TestCase):
 
     @staticmethod
@@ -619,7 +636,7 @@ class TestArrays(unittest.TestCase):
     def test_chunks_and_threads(self):
         # The result does not depend on how the rows are divided. An invalid row in each part has to stay in its place
         calls = self.calls(1000)
-        for model, args in calls:
+        for _, args in calls:
             args[1][[0, 333, 999]] = -1
         settings = gbs.MAX_THREADS, gbs._CHUNK, gbs._THREAD_CHUNK
         try:

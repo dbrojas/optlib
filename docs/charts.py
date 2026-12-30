@@ -7,10 +7,11 @@ Run this from the root of the repository after a change to the models:
 import os
 
 import matplotlib
+
 matplotlib.use("svg")
 import matplotlib.pyplot as plt
 
-from optlib.gbs import american, asian_76, black_76, black_scholes, kirks_76
+from optlib import american, asian_76, black_76, black_scholes, kirks_76
 
 FOLDER = os.path.dirname(os.path.abspath(__file__))
 
@@ -133,7 +134,7 @@ def early_exercise(theme):
 
     ax.plot(prices, [max(100 - price, 0) for price in prices], color=theme["muted"], **REFERENCE)
     ax.plot(prices, [european(price) for price in prices], color=theme["series"][1], **LINE)
-    ax.plot(prices, [american("p", price, 100, 1, 0.05, 0, 0.25)[0] for price in prices], color=theme["series"][0], **LINE)
+    ax.plot(prices, american("p", prices, 100, 1, 0.05, 0, 0.25)[0], color=theme["series"][0], **LINE)
     dot(ax, theme, boundary, 100 - boundary, theme["series"][0])
     note(ax, theme, "American put", (65, 35), (9, 3))
     note(ax, theme, "European put", (69, european(69)), (-9, -10), ha="right")
@@ -148,9 +149,9 @@ def early_exercise(theme):
 
 
 def main():
-    plt.rcParams.update({"font.family": "sans-serif", "font.sans-serif": ["Inter", "Arial", "DejaVu Sans"], "font.size": 9.5,
-                         "axes.titlesize": 10.5, "axes.titleweight": "medium", "svg.hashsalt": "optlib",
-                         "axes.unicode_minus": True, "path.simplify_threshold": 0.2})
+    plt.rcParams.update({"font.family": "sans-serif", "font.sans-serif": ["Inter", "Arial", "DejaVu Sans"],
+                         "font.size": 9.5, "axes.titlesize": 10.5, "axes.titleweight": "medium",
+                         "svg.hashsalt": "optlib", "axes.unicode_minus": True, "path.simplify_threshold": 0.2})
     for mode, theme in THEMES.items():
         for chart in (greeks, asian, spread, early_exercise):
             figure = chart(theme)
