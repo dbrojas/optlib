@@ -233,11 +233,12 @@ def _subtract(a, b):
 #     _gbs_implied_vol()      A generalized European option implied vol calculator
 #     _american_implied_vol() A generalized American option implied vol calculator
 #
-# The other functions in this libary are called by the four main functions and are not expected to be interface safe (the
-# implementation and interface may change over time).
+# The other functions in this libary are called by the four main functions and are not expected to be interface safe
+# (the implementation and interface may change over time).
 
 # ### Implementation: European Options
-# These functions implement the generalized Black Scholes (GBS) formula for European options. The main function is _gbs().
+# These functions implement the generalized Black Scholes (GBS) formula for European options. The main function is
+# _gbs().
 
 # Inputs: option_type = "p" or "c", fs = price of underlying, x = strike, t = time to expiration, r = risk free rate
 #         b = cost of carry, v = implied volatility
@@ -857,8 +858,8 @@ def _asian_kernel(sign, fs, x, t, t_a, r, v):
     #     m = 2 * (exp(v^2 * t) - exp(v^2 * t_a) * (1 + v^2 * (t - t_a))) / (v^4 * (t - t_a)^2)
     # With d = v^2 * (t - t_a), this is the same as
     #     log(m) = v^2 * t_a + log(2 * (exp(d) - 1 - d) / d^2)
-    # The last logarithm is that of a growth factor, which loses all precision for a small d. Use its power series there:
-    # 1 + 2d/3! + 2d^2/4! + ... Without an averaging period d = 0, and v_a = v
+    # The last logarithm is that of a growth factor, which loses all precision for a small d. Use its power series
+    # there: 1 + 2d/3! + 2d^2/4! + ... Without an averaging period d = 0, and v_a = v
     d = (v ** 2) * (t - t_a)
     small = np.minimum(d, 1)
     growth_minus_1 = 0
@@ -966,7 +967,8 @@ def kirks_76_greeks(option_type, f1, f2, x, t, r, v1, v2, corr):
         delta_f2 (float or array): First derivative of value w.r.t. price of the second asset.
         gamma_f1 (float or array): Second derivative of value w.r.t. price of the first asset.
         gamma_f2 (float or array): Second derivative of value w.r.t. price of the second asset.
-        gamma_cross (float or array): Derivative of delta_f1 w.r.t. price of the second asset, and of delta_f2 w.r.t. the first.
+        gamma_cross (float or array): Derivative of delta_f1 w.r.t. price of the second asset, and of delta_f2
+            w.r.t. the first.
         theta (float or array): Change of value as time passes, per year (minus the derivative w.r.t. t).
         vega_v1 (float or array): First derivative of value w.r.t. implied volatility of the first asset.
         vega_v2 (float or array): First derivative of value w.r.t. implied volatility of the second asset.

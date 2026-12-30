@@ -1,0 +1,66 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "optlib"
+version = "1.0.0"
+description = "A library for financial options pricing written in Python."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    {name = "Davis Edwards"},
+    {name = "Daniel Rojas"},
+]
+keywords = [
+    "american options",
+    "asian options",
+    "black-scholes",
+    "derivatives",
+    "finance",
+    "greeks",
+    "implied volatility",
+    "options",
+    "pricing",
+    "spread options",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Office/Business :: Financial",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+requires-python = ">=3.8"
+dependencies = [
+    "numpy>=1.17.3",
+    "scipy>=1.5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "matplotlib",
+    "ruff==0.17.8",
+]
+
+[project.urls]
+Homepage = "https://github.com/dbrojas/optlib"
+Documentation = "https://github.com/dbrojas/optlib/blob/main/THEORY.md"
+Changelog = "https://github.com/dbrojas/optlib/blob/main/CHANGELOG.md"
+Issues = "https://github.com/dbrojas/optlib/issues"
+
+[tool.hatch.build.targets.sdist]
+include = ["/optlib", "/tests", "/docs", "/*.md"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# Errors, style, likely bugs, and the order of imports
+select = ["E", "F", "W", "B", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# Reference values are easier to compare on one line
+"tests/*" = ["E501"]
