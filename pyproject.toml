@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "optlib"
-version = "1.1.0"
+version = "1.1.1"
 description = "A library for financial options pricing written in Python."
 readme = "README.md"
 license = "MIT"
@@ -52,10 +52,14 @@ Changelog = "https://github.com/dbrojas/optlib/blob/main/CHANGELOG.md"
 Issues = "https://github.com/dbrojas/optlib/issues"
 
 [tool.hatch.build.targets.sdist]
-include = ["/optlib", "/tests", "/docs", "/*.md"]
+include = ["/src", "/tests", "/docs", "/*.md"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/optlib"]
 
 [tool.ruff]
 line-length = 120
+src = ["src", "tests"]
 
 [tool.ruff.lint]
 # Errors, style, likely bugs, and the order of imports
