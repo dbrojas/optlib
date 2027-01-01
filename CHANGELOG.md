@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2027-01-01
+
+### Changed
+
+- Divide `optlib/gbs.py` into one file per type of option. The results are the same, and imports from `optlib.gbs` still work
+- Move the library to the folder `src`, so that the tests use the installed package. To work on the library, install it first with `pip install -e ".[dev]"`
+
 ## [1.1.0] - 2026-12-30
 
 ### Changed
@@ -145,7 +152,9 @@ Before it was a package, by Davis Edwards.
 - 2017-03-02: Add TeX formulas to describe the calculations
 - 2017-01-01: Create the GBS and Asian option formulas
 
-[Unreleased]: https://github.com/dbrojas/optlib/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/dbrojas/optlib/compare/v1.1.1...HEAD
+
+[1.1.1]: https://github.com/dbrojas/optlib/compare/v1.1.0...v1.1.1
 
 [1.1.0]: https://github.com/dbrojas/optlib/compare/v1.0.0...v1.1.0
 
